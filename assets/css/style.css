@@ -1,0 +1,430 @@
+/*
+ * Attendance Manager — Plugin Stylesheet v1.1
+ * Frontend portal + Admin dashboard
+ *
+ * @package AttendanceManager
+ */
+
+/* ============================================================
+   CSS Custom Properties
+   ============================================================ */
+:root {
+	--atm-primary:        #2563eb;
+	--atm-primary-dark:   #1d4ed8;
+	--atm-primary-light:  #dbeafe;
+	--atm-success:        #16a34a;
+	--atm-success-light:  #dcfce7;
+	--atm-danger:         #dc2626;
+	--atm-danger-light:   #fee2e2;
+	--atm-warning:        #d97706;
+	--atm-warning-light:  #fef3c7;
+	--atm-neutral:        #6b7280;
+	--atm-neutral-light:  #f3f4f6;
+	--atm-border:         #e5e7eb;
+	--atm-text:           #111827;
+	--atm-text-muted:     #6b7280;
+	--atm-white:          #ffffff;
+	--atm-radius:         10px;
+	--atm-shadow:         0 1px 3px rgba(0,0,0,.10), 0 1px 2px rgba(0,0,0,.06);
+	--atm-shadow-md:      0 4px 6px -1px rgba(0,0,0,.10), 0 2px 4px -1px rgba(0,0,0,.06);
+	--atm-shadow-xl:      0 20px 60px rgba(0,0,0,.25);
+	--atm-font:           'Segoe UI', system-ui, -apple-system, sans-serif;
+}
+
+ .entry-header{display:none;}
+ 
+/* ============================================================
+   Admin Wrap
+   ============================================================ */
+.atm-admin-wrap { font-family: var(--atm-font); color: var(--atm-text); }
+
+.atm-stats-bar { display:flex; gap:16px; margin:20px 0; flex-wrap:wrap; }
+
+.atm-stat-card {
+	background: var(--atm-white);
+	border: 1px solid var(--atm-border);
+	border-radius: var(--atm-radius);
+	padding: 18px 24px;
+	display: flex; flex-direction: column; gap:4px;
+	box-shadow: var(--atm-shadow);
+	min-width: 160px;
+}
+.atm-stat-number { font-size:1.75rem; font-weight:700; color:var(--atm-primary); line-height:1; }
+.atm-stat-label  { font-size:.8rem; color:var(--atm-text-muted); text-transform:uppercase; letter-spacing:.05em; }
+
+.atm-report-table thead th { background:#f8fafc; font-weight:600; }
+
+.atm-badge { display:inline-block; padding:2px 10px; border-radius:999px; font-size:.82rem; font-weight:600; }
+.atm-badge-present { background:var(--atm-success-light); color:var(--atm-success); }
+.atm-badge-absent  { background:var(--atm-danger-light);  color:var(--atm-danger);  }
+
+.atm-progress-wrap { position:relative; background:var(--atm-neutral-light); border-radius:999px; height:20px; overflow:hidden; display:flex; align-items:center; }
+.atm-progress-bar  { position:absolute; left:0; top:0; bottom:0; background:var(--atm-primary); border-radius:999px; transition:width .3s ease; }
+.atm-progress-wrap span { position:relative; z-index:1; padding-left:8px; font-size:.78rem; font-weight:600; color:var(--atm-text); }
+
+.atm-log-details td { background:#f8fafc !important; padding:12px 20px !important; }
+
+.atm-log-inner-table { border-collapse:collapse; width:100%; font-size:.88rem; border:1px solid var(--atm-border); border-radius:var(--atm-radius); overflow:hidden; }
+.atm-log-inner-table th, .atm-log-inner-table td { padding:8px 12px; text-align:left; border-bottom:1px solid var(--atm-border); }
+.atm-log-inner-table th { background:#eef2f7; font-weight:600; font-size:.78rem; text-transform:uppercase; letter-spacing:.04em; }
+
+/* Admin selfie thumbnail */
+.atm-admin-selfie-thumb { width:52px; height:52px; object-fit:cover; border-radius:6px; border:2px solid var(--atm-border); display:block; cursor:pointer; transition:transform .15s; }
+.atm-admin-selfie-thumb:hover { transform:scale(1.08); }
+
+.atm-no-logs { color:var(--atm-text-muted); font-style:italic; padding:8px 0; }
+
+.atm-status-badge { display:inline-block; padding:3px 10px; border-radius:999px; font-size:.78rem; font-weight:600; }
+.atm-status-pending  { background:var(--atm-warning-light); color:var(--atm-warning); }
+.atm-status-approved { background:var(--atm-success-light); color:var(--atm-success); }
+.atm-status-rejected { background:var(--atm-danger-light);  color:var(--atm-danger);  }
+
+.atm-notice { padding:12px 16px; border-left:4px solid var(--atm-primary); background:var(--atm-primary-light); border-radius:0 var(--atm-radius) var(--atm-radius) 0; margin:16px 0; }
+.atm-empty-state { color:var(--atm-text-muted); font-style:italic; }
+
+#atm-leave-message { padding:10px 14px; border-radius:var(--atm-radius); margin:12px 0; font-weight:500; }
+#atm-leave-message.atm-success { background:var(--atm-success-light); color:var(--atm-success); }
+#atm-leave-message.atm-error   { background:var(--atm-danger-light);  color:var(--atm-danger);  }
+
+.atm-tab-nav { margin-bottom:20px; }
+
+/* ============================================================
+   Frontend — Portal Layout
+   ============================================================ */
+.atm-portal { font-family:var(--atm-font); color:var(--atm-text); max-width:900px; margin:0 auto; }
+
+.atm-portal-header {
+	display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px;
+	margin-bottom:24px; padding:20px 24px;
+	background:var(--atm-white); border-radius:var(--atm-radius);
+	box-shadow:var(--atm-shadow); border:1px solid var(--atm-border);
+}
+.atm-portal-greeting h2 { margin:0 0 4px; font-size:1.35rem; color:var(--atm-text); }
+.atm-date-display { margin:0; color:var(--atm-text-muted); font-size:.9rem; }
+
+.atm-today-status { display:flex; align-items:center; gap:8px; font-weight:600; font-size:.9rem; color:var(--atm-text-muted); }
+.atm-status-dot   { display:inline-block; width:10px; height:10px; border-radius:50%; }
+.atm-status-active { background:var(--atm-success); box-shadow:0 0 0 3px var(--atm-success-light); }
+.atm-status-done   { background:var(--atm-primary); box-shadow:0 0 0 3px var(--atm-primary-light); }
+.atm-status-idle   { background:var(--atm-neutral); box-shadow:0 0 0 3px var(--atm-neutral-light); }
+
+/* Cards */
+.atm-card { background:var(--atm-white); border:1px solid var(--atm-border); border-radius:var(--atm-radius); padding:24px; margin-bottom:20px; box-shadow:var(--atm-shadow); }
+.atm-card h3 { margin:0 0 18px; font-size:1.05rem; font-weight:700; color:var(--atm-text); padding-bottom:12px; border-bottom:1px solid var(--atm-border); }
+
+/* Buttons */
+.atm-btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:12px 28px; border-radius:var(--atm-radius); font-weight:700; font-size:1rem; cursor:pointer; border:none; transition:background .2s, transform .1s, opacity .2s; letter-spacing:.02em; font-family:var(--atm-font); }
+.atm-btn:active  { transform:scale(.98); }
+.atm-btn:disabled { opacity:.6; cursor:not-allowed; }
+
+.atm-btn-checkin  { background:var(--atm-success);  color:var(--atm-white); width:100%; }
+.atm-btn-checkin:hover  { background:#15803d; }
+.atm-btn-checkout { background:var(--atm-danger);   color:var(--atm-white); width:100%; }
+.atm-btn-checkout:hover { background:#b91c1c; }
+.atm-btn-submit   { background:var(--atm-primary);  color:var(--atm-white); }
+.atm-btn-submit:hover   { background:var(--atm-primary-dark); }
+.atm-btn-capture  { background:var(--atm-primary);  color:var(--atm-white); flex:1; }
+.atm-btn-capture:hover  { background:var(--atm-primary-dark); }
+.atm-btn-confirm  { background:var(--atm-success);  color:var(--atm-white); flex:1; }
+.atm-btn-confirm:hover  { background:#15803d; }
+.atm-btn-secondary { background:var(--atm-neutral-light); color:var(--atm-text); flex:1; border:1px solid var(--atm-border); }
+.atm-btn-secondary:hover { background:var(--atm-border); }
+.atm-btn-danger-outline { background:transparent; color:var(--atm-danger); border:2px solid var(--atm-danger); padding:10px 20px; }
+.atm-btn-danger-outline:hover { background:var(--atm-danger-light); }
+
+/* Shift summary */
+.atm-shift-summary { display:flex; gap:24px; margin-bottom:16px; flex-wrap:wrap; }
+.atm-shift-stat   { display:flex; flex-direction:column; gap:4px; }
+.atm-shift-label  { font-size:.75rem; text-transform:uppercase; letter-spacing:.05em; color:var(--atm-text-muted); }
+.atm-shift-value  { font-size:1.2rem; font-weight:700; color:var(--atm-text); }
+.atm-complete-msg { color:var(--atm-success); font-weight:600; margin:0; }
+.atm-camera-note  { color:var(--atm-text-muted); font-size:.9rem; margin:0 0 16px; }
+
+/* Selfie thumbnails in portal */
+.atm-selfie-row { display:flex; gap:16px; flex-wrap:wrap; margin-bottom:16px; }
+.atm-selfie-thumb { display:flex; flex-direction:column; gap:6px; }
+.atm-selfie-label { font-size:.75rem; text-transform:uppercase; letter-spacing:.05em; color:var(--atm-text-muted); font-weight:600; }
+.atm-selfie-thumb img { width:90px; height:90px; object-fit:cover; border-radius:8px; border:2px solid var(--atm-border); cursor:pointer; transition:transform .15s, box-shadow .15s; }
+.atm-selfie-thumb img:hover { transform:scale(1.05); box-shadow:var(--atm-shadow-md); }
+
+/* Mini selfies in history table */
+.atm-selfie-cell { display:flex; gap:6px; align-items:center; }
+.atm-selfie-mini { width:36px; height:36px; object-fit:cover; border-radius:4px; border:1px solid var(--atm-border); }
+
+/* Global message */
+.atm-message { padding:12px 16px; border-radius:var(--atm-radius); font-weight:500; margin-bottom:16px; }
+.atm-message.atm-msg-success { background:var(--atm-success-light); color:var(--atm-success); border-left:4px solid var(--atm-success); }
+.atm-message.atm-msg-error   { background:var(--atm-danger-light);  color:var(--atm-danger);  border-left:4px solid var(--atm-danger);  }
+
+/* ============================================================
+   Camera / Selfie Modal
+   ============================================================ */
+.atm-modal { position:fixed; inset:0; z-index:99999; display:flex; align-items:center; justify-content:center; }
+.atm-modal-backdrop { position:absolute; inset:0; background:rgba(0,0,0,.70); backdrop-filter:blur(4px); }
+
+.atm-modal-box {
+	position:relative; z-index:1;
+	background:var(--atm-white);
+	border-radius:16px;
+	padding:0;
+	width:min(480px, 96vw);
+	box-shadow:var(--atm-shadow-xl);
+	overflow:hidden;
+	animation:atmModalIn .25s ease;
+}
+
+@keyframes atmModalIn {
+	from { opacity:0; transform:scale(.94) translateY(12px); }
+	to   { opacity:1; transform:scale(1)   translateY(0); }
+}
+
+.atm-modal-header {
+	padding:16px 20px;
+	border-bottom:1px solid var(--atm-border);
+	background:#f8fafc;
+}
+.atm-modal-header h3 { margin:0; font-size:1rem; font-weight:700; color:var(--atm-text); }
+
+/* Camera viewfinder area */
+.atm-camera-wrap { position:relative; background:#000; aspect-ratio:4/3; overflow:hidden; }
+
+#atm-video, #atm-canvas {
+	width:100%; height:100%;
+	object-fit:cover;
+	display:block;
+	transform:scaleX(-1); /* mirror for selfie */
+}
+
+/* Timestamp overlay on live video */
+.atm-video-timestamp {
+	position:absolute; bottom:12px; left:0; right:0;
+	text-align:center;
+	color:#fff;
+	font-size:13px;
+	font-weight:700;
+	font-family:monospace;
+	text-shadow:0 1px 4px rgba(0,0,0,.8), 0 0 8px rgba(0,0,0,.6);
+	pointer-events:none;
+	letter-spacing:.04em;
+}
+
+/* Capture flash animation */
+@keyframes atmFlash {
+	0%   { opacity:0; }
+	20%  { opacity:1; }
+	100% { opacity:0; }
+}
+.atm-capture-flash {
+	position:absolute; inset:0;
+	background:#fff;
+	animation:atmFlash .4s ease forwards;
+	pointer-events:none;
+}
+
+.atm-camera-instructions {
+	padding:10px 20px 0;
+	font-size:.82rem;
+	color:var(--atm-text-muted);
+	text-align:center;
+	margin:0;
+}
+
+.atm-modal-actions {
+	display:flex; flex-wrap:wrap; gap:10px;
+	padding:16px 20px;
+	border-top:1px solid var(--atm-border);
+}
+
+/* ============================================================
+   Leave Form — Flatpickr / Date Range
+   ============================================================ */
+.atm-form-row { margin-bottom:16px; display:flex; flex-direction:column; gap:6px; }
+.atm-form-row label { font-weight:600; font-size:.88rem; color:var(--atm-text); }
+.atm-field-hint { margin:4px 0 0; font-size:.78rem; color:var(--atm-text-muted); }
+
+.atm-daterange-wrap { display:flex; align-items:center; gap:10px; }
+.atm-daterange-sep  { color:var(--atm-text-muted); font-weight:700; flex-shrink:0; }
+.atm-daterange-wrap .atm-input { flex:1; min-width:0; }
+
+.atm-input {
+	padding:9px 12px;
+	border:1px solid var(--atm-border);
+	border-radius:6px;
+	font-size:.95rem;
+	color:var(--atm-text);
+	font-family:var(--atm-font);
+	transition:border-color .15s, box-shadow .15s;
+	width:100%;
+	box-sizing:border-box;
+	background:var(--atm-white);
+}
+.atm-input:focus { outline:none; border-color:var(--atm-primary); box-shadow:0 0 0 3px var(--atm-primary-light); }
+.atm-input[readonly] { background:#f9fafb; cursor:pointer; }
+
+/* Override Flatpickr calendar z-index to sit above everything */
+.flatpickr-calendar { z-index:999999 !important; }
+
+/* ============================================================
+   History Table
+   ============================================================ */
+.atm-table-scroll { overflow-x:auto; -webkit-overflow-scrolling:touch; }
+
+.atm-history-table { width:100%; border-collapse:collapse; font-size:.9rem; }
+.atm-history-table th,
+.atm-history-table td { padding:9px 12px; text-align:left; border-bottom:1px solid var(--atm-border); }
+.atm-history-table th { background:#f8fafc; font-weight:600; font-size:.78rem; text-transform:uppercase; letter-spacing:.05em; color:var(--atm-text-muted); }
+.atm-history-table tr:last-child td { border-bottom:none; }
+
+.atm-tag { display:inline-block; padding:2px 9px; border-radius:999px; font-size:.78rem; font-weight:600; }
+.atm-tag-present  { background:var(--atm-success-light); color:var(--atm-success); }
+.atm-tag-absent   { background:var(--atm-danger-light);  color:var(--atm-danger);  }
+.atm-tag-pending  { background:var(--atm-warning-light); color:var(--atm-warning); }
+.atm-tag-approved { background:var(--atm-success-light); color:var(--atm-success); }
+.atm-tag-rejected { background:var(--atm-danger-light);  color:var(--atm-danger);  }
+
+.atm-dash    { color:var(--atm-text-muted); }
+.atm-no-data { color:var(--atm-text-muted); font-style:italic; }
+
+/* Login prompt */
+.atm-login-prompt { max-width:380px; margin:40px auto; padding:24px; background:var(--atm-white); border:1px solid var(--atm-border); border-radius:var(--atm-radius); box-shadow:var(--atm-shadow-md); text-align:center; }
+
+/* ============================================================
+   Responsive
+   ============================================================ */
+@media (max-width:600px) {
+	.atm-portal-header { flex-direction:column; align-items:flex-start; }
+	.atm-stats-bar     { flex-direction:column; }
+	.atm-shift-summary { flex-direction:column; gap:12px; }
+	.atm-daterange-wrap { flex-direction:column; }
+	.atm-daterange-sep  { display:none; }
+	.atm-daterange-wrap .atm-input { width:100%; }
+	.atm-modal-box { width:100vw; border-radius:16px 16px 0 0; align-self:flex-end; }
+	.atm-modal     { align-items:flex-end; }
+}
+
+/**
+ * AttendanceManager Frontend System Stylesheet Blueprint
+ * Extracted utility variables optimized for matching application state classes.
+ */
+
+/* Centering and layout adjustments */
+#atm-portal {
+    margin-left: auto;
+    margin-right: auto;
+}
+
+/* Active Sidebar Navigation Element Tab State Definition Mapping */
+.atm-tab-trigger.active-tab {
+    background-color: rgba(162, 209, 73, 0.12) !important;
+    color: #4b6616 !important;
+    border-left: 4px solid #a2d149;
+    border-radius: 0px 12px 12px 0px;
+    padding-left: 12px;
+}
+
+.atm-tab-trigger.active-tab svg {
+    color: #a2d149 !important;
+}
+
+/* Base WordPress Generated Dynamic Login Form Utility Refinement Mappings */
+.wp-tailwind-form form {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+}
+
+.wp-tailwind-form p {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+}
+
+.wp-tailwind-form label {
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #64748b;
+}
+
+.wp-tailwind-form input[type="text"],
+.wp-tailwind-form input[type="password"] {
+    width: 100%;
+    padding: 0.625rem 0.875rem;
+    border-radius: 0.75rem;
+    border: 1px solid #e2e8f0;
+    background-color: #f8fafc;
+    color: #0f172a;
+    font-size: 0.875rem;
+    font-weight: 500;
+    outline: none;
+    transition: all 0.2s ease-in-out;
+}
+
+.wp-tailwind-form input[type="text"]:focus,
+.wp-tailwind-form input[type="password"]:focus {
+    border-color: #a2d149;
+    background-color: #ffffff;
+    box-shadow: 0 0 0 3px rgba(162, 209, 73, 0.15);
+}
+
+/**
+ * AttendanceManager Frontend System Stylesheet Blueprint
+ * Extracted utility variables optimized for matching application state classes.
+ */
+
+/* Active Sidebar Navigation Element Tab State Definition Mapping */
+.atm-tab-trigger.active-tab {
+    background-color: rgba(162, 209, 73, 0.12) !important;
+    color: #5d7c22 !important;
+    border-left: 4px solid #a2d149;
+    border-radius: 0px 12px 12px 0px;
+    padding-left: 12px;
+}
+
+.atm-tab-trigger.active-tab svg {
+    color: #a2d149 !important;
+}
+
+/* Base WordPress Generated Dynamic Login Form Utility Refinement Mappings */
+.wp-tailwind-form form {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+}
+
+.wp-tailwind-form p {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+}
+
+.wp-tailwind-form label {
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #64748b;
+}
+
+.wp-tailwind-form input[type="text"],
+.wp-tailwind-form input[type="password"] {
+    width: 100%;
+    padding: 0.625rem 0.875rem;
+    border-radius: 0.75rem;
+    border: 1px solid #e2e8f0;
+    background-color: #f8fafc;
+    color: #0f172a;
+    font-size: 0.875rem;
+    font-weight: 500;
+    outline: none;
+    transition: all 0.2s ease-in-out;
+}
+
+
+/* Hide Entry Header Configurations Elements */
+.entry-header { 
+    display: none !important; 
+}
