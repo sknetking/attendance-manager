@@ -34,30 +34,26 @@ class ATM_DB {
 			$extra_log_columns = ',  ' . implode( ',  ', array_map( 'sanitize_text_field', $extra_log_cols_array ) );
 		}
 
-		/*
-		 * wp_attendance_logs
-		 * punch_in_selfie / punch_out_selfie store relative paths under wp-content/uploads/atm-selfies/.
-		 */
 		$sql_logs = "CREATE TABLE {$logs_table} (
 			id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
 			user_id BIGINT(20) UNSIGNED NOT NULL,
 			log_date DATE NOT NULL,
+			shift_number INT(11) NOT NULL DEFAULT 1,
 			check_in_time TIME NULL DEFAULT NULL,
 			check_out_time TIME NULL DEFAULT NULL,
 			latitude VARCHAR(50) NULL DEFAULT NULL,
 			longitude VARCHAR(50) NULL DEFAULT NULL,
 			working_hours DECIMAL(5,2) NULL DEFAULT NULL,
 			punch_in_selfie VARCHAR(255) NULL DEFAULT NULL,
-			punch_out_selfie VARCHAR(255) NULL DEFAULT NULL{$extra_log_columns},
+			punch_out_selfie VARCHAR(255) NULL DEFAULT NULL,
+			status VARCHAR(20) DEFAULT 'active',
+			{$extra_log_columns}
 			PRIMARY KEY (id),
+			UNIQUE KEY unique_daily_shift (user_id, log_date, shift_number),
 			KEY user_id (user_id),
 			KEY log_date (log_date)
 		) {$charset_collate};";
 
-		/*
-		 * wp_attendance_leaves
-		 * leave_date_to allows date-range leave requests.
-		 */
 		$sql_leaves = "CREATE TABLE {$leaves_table} (
 			id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
 			user_id BIGINT(20) UNSIGNED NOT NULL,
@@ -95,53 +91,91 @@ class ATM_DB {
 
 		return $wpdb->get_row(
 			$wpdb->prepare(
-				"SELECT * FROM {$table} WHERE user_id = %d AND log_date = %s LIMIT 1",
+				"SELECT * FROM {$table} WHERE user_id = %d AND log_date = %s ORDER BY shift_number DESC LIMIT 1",
 				$user_id,
 				$date
 			)
 		);
 	}
 
-	/**
-	 * Creates a new punch-in record.
-	 *
-	 * @param int    $user_id         WordPress user ID.
-	 * @param string $date            'Y-m-d'.
-	 * @param string $time            'H:i:s'.
-	 * @param string $latitude        Optional GPS latitude.
-	 * @param string $longitude       Optional GPS longitude.
-	 * @param string $selfie_filename Relative selfie path (year/month/file.jpg).
-	 * @return int|false
-	 */
-	public static function create_check_in( int $user_id, string $date, string $time, string $latitude = '', string $longitude = '', string $selfie_filename = '' ) {
+	public static function get_today_punch_count( int $user_id, string $date ): int {
 		global $wpdb;
 		$table = $wpdb->prefix . self::LOGS_TABLE;
+		
+		$count = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM {$table} WHERE user_id = %d AND log_date = %s AND check_in_time IS NOT NULL",
+				$user_id,
+				$date
+			)
+		);
+		
+		return (int) $count;
+	}
 
+	public static function get_active_shift( int $user_id, string $date ): ?object {
+		global $wpdb;
+		$table = $wpdb->prefix . self::LOGS_TABLE;
+		
+		return $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT * FROM {$table} WHERE user_id = %d AND log_date = %s AND check_out_time IS NULL AND check_in_time IS NOT NULL ORDER BY id DESC LIMIT 1",
+				$user_id,
+				$date
+			)
+		);
+	}
+
+	public static function get_all_logs_for_date( int $user_id, string $date ): array {
+		global $wpdb;
+		$table = $wpdb->prefix . self::LOGS_TABLE;
+		
+		return $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT * FROM {$table} WHERE user_id = %d AND log_date = %s ORDER BY shift_number ASC",
+				$user_id,
+				$date
+			)
+		);
+	}
+
+	public static function get_next_shift_number( int $user_id, string $date ): int {
+		global $wpdb;
+		$table = $wpdb->prefix . self::LOGS_TABLE;
+		
+		$max_shift = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT MAX(shift_number) FROM {$table} WHERE user_id = %d AND log_date = %s",
+				$user_id,
+				$date
+			)
+		);
+		
+		return $max_shift ? (int) $max_shift + 1 : 1;
+	}
+
+	public static function create_check_in( int $user_id, string $date, string $time, string $latitude = '', string $longitude = '', string $selfie_filename = '', int $shift_number = 1 ) {
+		global $wpdb;
+		$table = $wpdb->prefix . self::LOGS_TABLE;
+		
 		$result = $wpdb->insert(
 			$table,
 			array(
 				'user_id'         => $user_id,
 				'log_date'        => $date,
+				'shift_number'    => $shift_number,
 				'check_in_time'   => $time,
 				'latitude'        => sanitize_text_field( $latitude ),
 				'longitude'       => sanitize_text_field( $longitude ),
 				'punch_in_selfie' => sanitize_file_name( $selfie_filename ),
+				'status'          => 'active',
 			),
-			array( '%d', '%s', '%s', '%s', '%s', '%s' )
+			array( '%d', '%s', '%d', '%s', '%s', '%s', '%s', '%s' )
 		);
-
+		
 		return $result ? (int) $wpdb->insert_id : false;
 	}
 
-	/**
-	 * Updates punch-out time, working hours, and selfie.
-	 *
-	 * @param int    $log_id          Row ID.
-	 * @param string $check_out       'H:i:s'.
-	 * @param float  $working_hours   Decimal hours.
-	 * @param string $selfie_filename Relative selfie path.
-	 * @return bool
-	 */
 	public static function update_check_out( int $log_id, string $check_out, float $working_hours, string $selfie_filename = '' ): bool {
 		global $wpdb;
 		$table = $wpdb->prefix . self::LOGS_TABLE;
@@ -152,9 +186,10 @@ class ATM_DB {
 				'check_out_time'   => $check_out,
 				'working_hours'    => $working_hours,
 				'punch_out_selfie' => sanitize_file_name( $selfie_filename ),
+				'status'          => 'completed',
 			),
 			array( 'id' => $log_id ),
-			array( '%s', '%f', '%s' ),
+			array( '%s', '%f', '%s', '%s' ),
 			array( '%d' )
 		);
 
@@ -164,20 +199,20 @@ class ATM_DB {
 	public static function get_logs_by_user( int $user_id, int $limit = 30 ): array {
 		global $wpdb;
 		$table = $wpdb->prefix . self::LOGS_TABLE;
-
+		
 		if ( $limit > 0 ) {
 			return $wpdb->get_results(
 				$wpdb->prepare(
-					"SELECT * FROM {$table} WHERE user_id = %d ORDER BY log_date DESC LIMIT %d",
+					"SELECT * FROM {$table} WHERE user_id = %d ORDER BY log_date DESC, shift_number ASC LIMIT %d",
 					$user_id,
 					$limit
 				)
 			);
 		}
-
+		
 		return $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT * FROM {$table} WHERE user_id = %d ORDER BY log_date DESC",
+				"SELECT * FROM {$table} WHERE user_id = %d ORDER BY log_date DESC, shift_number ASC",
 				$user_id
 			)
 		);
@@ -186,10 +221,10 @@ class ATM_DB {
 	public static function count_days_present( int $user_id, string $date_from, string $date_to ): int {
 		global $wpdb;
 		$table = $wpdb->prefix . self::LOGS_TABLE;
-
+		
 		return (int) $wpdb->get_var(
 			$wpdb->prepare(
-				"SELECT COUNT(*) FROM {$table}
+				"SELECT COUNT(DISTINCT log_date) FROM {$table}
 				 WHERE user_id = %d AND log_date BETWEEN %s AND %s AND check_in_time IS NOT NULL",
 				$user_id,
 				$date_from,
@@ -204,7 +239,7 @@ class ATM_DB {
 
 		return $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT * FROM {$table} WHERE log_date BETWEEN %s AND %s ORDER BY user_id ASC, log_date DESC",
+				"SELECT * FROM {$table} WHERE log_date BETWEEN %s AND %s ORDER BY user_id ASC, log_date DESC, shift_number ASC",
 				$date_from,
 				$date_to
 			)
@@ -215,16 +250,6 @@ class ATM_DB {
 	// Leave Requests — CRUD
 	// -------------------------------------------------------------------------
 
-	/**
-	 * Creates a leave request with optional date range.
-	 *
-	 * @param int    $user_id      WP user ID.
-	 * @param string $leave_date   Start date 'Y-m-d'.
-	 * @param string $leave_date_to End date 'Y-m-d' (same as start for single day).
-	 * @param string $leave_type   'full_day'|'half_day'.
-	 * @param string $reason       Reason text.
-	 * @return int|false
-	 */
 	public static function create_leave_request( int $user_id, string $leave_date, string $leave_date_to, string $leave_type, string $reason ) {
 		global $wpdb;
 		$table = $wpdb->prefix . self::LEAVES_TABLE;
@@ -297,14 +322,6 @@ class ATM_DB {
 	// Selfie Image Helpers
 	// -------------------------------------------------------------------------
 
-	/**
-	 * Saves a base64 selfie data URI to uploads/atm-selfies/YYYY/MM/.
-	 *
-	 * @param string $base64_data Full data URI from canvas.toDataURL().
-	 * @param int    $user_id     WP user ID.
-	 * @param string $type        'in' or 'out'.
-	 * @return string|false       Relative path on success, false on failure.
-	 */
 	public static function save_selfie( string $base64_data, int $user_id, string $type ) {
 		if ( ! preg_match( '/^data:(image\/(jpeg|png));base64,(.+)$/s', $base64_data, $matches ) ) {
 			return false;
@@ -312,13 +329,12 @@ class ATM_DB {
 
 		$mime_type = $matches[1];
 		$extension = ( 'image/png' === $mime_type ) ? 'png' : 'jpg';
-		$raw_data  = base64_decode( $matches[3], true ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions
+		$raw_data  = base64_decode( $matches[3], true );
 
 		if ( false === $raw_data || strlen( $raw_data ) < 100 ) {
 			return false;
 		}
 
-		// Cap at 5 MB.
 		if ( strlen( $raw_data ) > 5 * 1024 * 1024 ) {
 			return false;
 		}
@@ -331,15 +347,14 @@ class ATM_DB {
 			return false;
 		}
 
-		// Security: prevent PHP execution inside upload folder.
 		$htaccess = $base_dir . DIRECTORY_SEPARATOR . '.htaccess';
 		if ( ! file_exists( $htaccess ) ) {
-			file_put_contents( $htaccess, "<FilesMatch \"\\.php$\">\n  Deny from all\n</FilesMatch>\n" ); // phpcs:ignore
+			file_put_contents( $htaccess, "<FilesMatch \"\.php$\">\n  Deny from all\n</FilesMatch>\n" );
 		}
 
 		$filename = sprintf( 'uid_%d_%s_%s.%s', $user_id, sanitize_key( $type ), gmdate( 'YmdHis' ), $extension );
 		$filepath = $dated_dir . DIRECTORY_SEPARATOR . $filename;
-		$written  = file_put_contents( $filepath, $raw_data ); // phpcs:ignore
+		$written  = file_put_contents( $filepath, $raw_data );
 
 		if ( false === $written || 0 === $written ) {
 			return false;
@@ -348,39 +363,21 @@ class ATM_DB {
 		return gmdate( 'Y' ) . '/' . gmdate( 'm' ) . '/' . $filename;
 	}
 
-	/**
- * Returns the root-relative URL of a stored selfie.
- *
- * @param string $relative_path e.g. '2024/06/uid_1_in_20240601120000.jpg'.
- * @return string
- */
-/**
- * Returns the root-relative URL of a stored selfie with forced date slashes.
- *
- * @param string $relative_path e.g. '202605uid_1...' or '2026/05/uid_1...'
- * @return string
- */
-		public static function get_selfie_url( string $relative_path ): string {
-			if ( empty( $relative_path ) ) {
-				return '';
-			}
-
-			// 1. If slashes are missing (e.g., 202605uid_), fix them to become 2026/05/uid_
-			if ( preg_match( '/^(\d{4})(\d{2})/', $relative_path, $matches ) ) {
-				// Only fix it if it doesn't already have a slash after the year
-				if ( ! str_contains( $relative_path, '/' ) ) {
-					$relative_path = $matches[1] . '/' . $matches[2] . '/' . substr( $relative_path, 6 );
-				}
-			}
-
-			$upload_dir = wp_upload_dir();
-
-			// 2. Build the full URL safely
-			$full_url = trailingslashit( $upload_dir['baseurl'] ) . 'atm-selfies/' . ltrim( $relative_path, '/' );
-
-			// 3. Convert to root-relative format (/wp-content/...)
-			return wp_make_link_relative( $full_url );
+	public static function get_selfie_url( string $relative_path ): string {
+		if ( empty( $relative_path ) ) {
+			return '';
 		}
+
+		if ( preg_match( '/^(\d{4})(\d{2})/', $relative_path, $matches ) ) {
+			if ( ! str_contains( $relative_path, '/' ) ) {
+				$relative_path = $matches[1] . '/' . $matches[2] . '/' . substr( $relative_path, 6 );
+			}
+		}
+
+		$upload_dir = wp_upload_dir();
+		$full_url = trailingslashit( $upload_dir['baseurl'] ) . 'atm-selfies/' . ltrim( $relative_path, '/' );
+		return wp_make_link_relative( $full_url );
+	}
 
 	// -------------------------------------------------------------------------
 	// Helper Utilities
@@ -410,7 +407,6 @@ class ATM_DB {
 			$dow        = (int) $start->format( 'N' );
 			$is_workday = ( $dow < 6 );
 
-			/** @param bool $is_workday @param DateTime $date */
 			$is_workday = apply_filters( 'atm_is_working_day', $is_workday, clone $start );
 
 			if ( $is_workday ) {

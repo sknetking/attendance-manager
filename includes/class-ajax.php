@@ -31,10 +31,6 @@ class ATM_Ajax {
 		add_action( 'wp_ajax_atm_update_leave', array( $this, 'handle_update_leave_status' ) );
 	}
 
-	// -------------------------------------------------------------------------
-	// Helpers
-	// -------------------------------------------------------------------------
-
 	private function send_success( string $message, array $data = array() ): void {
 		wp_send_json_success( array_merge( array( 'message' => $message ), $data ) );
 	}
@@ -47,24 +43,15 @@ class ATM_Ajax {
 		return new DateTime( 'now', wp_timezone() );
 	}
 
-	/**
-	 * Processes a base64 selfie image sent via POST, saves it and returns relative path.
-	 *
-	 * @param int    $user_id WP user ID.
-	 * @param string $type    'in' or 'out'.
-	 * @return string  Relative path or empty string if no/invalid selfie.
-	 */
 	private function process_selfie( int $user_id, string $type ): string {
 		$field = ( 'in' === $type ) ? 'selfie_in' : 'selfie_out';
 
-		if ( empty( $_POST[ $field ] ) ) { // phpcs:ignore WordPress.Security.NonceVerification
+		if ( empty( $_POST[ $field ] ) ) {
 			return '';
 		}
 
-		// phpcs:ignore WordPress.Security.NonceVerification
 		$raw = wp_unslash( $_POST[ $field ] );
 
-		// Basic length sanity (base64 of a tiny JPEG is >1000 chars).
 		if ( strlen( $raw ) < 500 ) {
 			return '';
 		}
@@ -73,10 +60,6 @@ class ATM_Ajax {
 		return $path ?: '';
 	}
 
-	// -------------------------------------------------------------------------
-	// Check In
-	// -------------------------------------------------------------------------
-
 	public function handle_check_in(): void {
 		check_ajax_referer( 'atm_checkin_nonce', 'nonce' );
 
@@ -84,32 +67,42 @@ class ATM_Ajax {
 			$this->send_error( __( 'You are not authorised to perform this action.', 'attendance-manager' ), 403 );
 		}
 
-		$user_id  = get_current_user_id();
-		$now      = $this->now();
-		$today    = $now->format( 'Y-m-d' );
+		$user_id = get_current_user_id();
+		$now = $this->now();
+		$today = $now->format( 'Y-m-d' );
 		$time_now = $now->format( 'H:i:s' );
 
-		// Prevent duplicate check-ins.
-		$existing = ATM_DB::get_log_for_date( $user_id, $today );
-		if ( $existing && ! empty( $existing->check_in_time ) ) {
-			$this->send_error( __( 'You have already punched in today.', 'attendance-manager' ) );
+		$daily_limit = get_option( 'atm_daily_punch_limit', 2 );
+		$today_punch_count = ATM_DB::get_today_punch_count( $user_id, $today );
+
+		if ( $today_punch_count >= $daily_limit ) {
+			$this->send_error(
+				sprintf(
+					__( 'You have reached your daily punch limit of %d punches. Cannot punch in again today.', 'attendance-manager' ),
+					$daily_limit
+				)
+			);
 		}
 
-		// Sanitize geolocation.
+		$active_shift = ATM_DB::get_active_shift( $user_id, $today );
+		if ( $active_shift && empty( $active_shift->check_out_time ) ) {
+			$this->send_error( __( 'You have an active shift. Please punch out before starting a new shift.', 'attendance-manager' ) );
+		}
+
 		$latitude  = isset( $_POST['latitude'] )  ? sanitize_text_field( wp_unslash( $_POST['latitude'] ) )  : '';
 		$longitude = isset( $_POST['longitude'] ) ? sanitize_text_field( wp_unslash( $_POST['longitude'] ) ) : '';
 
 		if ( $latitude  && ! preg_match( '/^-?\d{1,3}(\.\d+)?$/', $latitude ) )  { $latitude  = ''; }
 		if ( $longitude && ! preg_match( '/^-?\d{1,3}(\.\d+)?$/', $longitude ) ) { $longitude = ''; }
 
-		// Save selfie.
 		$selfie_path = $this->process_selfie( $user_id, 'in' );
 
 		if ( empty( $selfie_path ) ) {
 			$this->send_error( __( 'A selfie photo is required to punch in. Please allow camera access and try again.', 'attendance-manager' ) );
 		}
 
-		$log_id = ATM_DB::create_check_in( $user_id, $today, $time_now, $latitude, $longitude, $selfie_path );
+		$shift_number = ATM_DB::get_next_shift_number( $user_id, $today );
+		$log_id = ATM_DB::create_check_in( $user_id, $today, $time_now, $latitude, $longitude, $selfie_path, $shift_number );
 
 		if ( ! $log_id ) {
 			$this->send_error( __( 'Could not record punch-in. Please try again.', 'attendance-manager' ) );
@@ -117,23 +110,22 @@ class ATM_Ajax {
 
 		$this->send_success(
 			sprintf(
-				/* translators: %s: punch-in time */
-				__( 'Punched in successfully at %s.', 'attendance-manager' ),
-				esc_html( $time_now )
+				__( 'Punched in successfully at %s (Shift #%d of %d).', 'attendance-manager' ),
+				esc_html( $time_now ),
+				$shift_number,
+				$daily_limit
 			),
 			array(
-				'log_id'      => $log_id,
-				'time'        => $time_now,
-				'selfie_url'  => ATM_DB::get_selfie_url( $selfie_path ),
-				'latitude'    => $latitude,
-				'longitude'   => $longitude,
+				'log_id'             => $log_id,
+				'time'               => $time_now,
+				'selfie_url'         => ATM_DB::get_selfie_url( $selfie_path ),
+				'latitude'           => $latitude,
+				'longitude'          => $longitude,
+				'shift_number'       => $shift_number,
+				'punches_remaining'  => $daily_limit - ( $today_punch_count + 1 ),
 			)
 		);
 	}
-
-	// -------------------------------------------------------------------------
-	// Check Out
-	// -------------------------------------------------------------------------
 
 	public function handle_check_out(): void {
 		check_ajax_referer( 'atm_checkin_nonce', 'nonce' );
@@ -149,23 +141,31 @@ class ATM_Ajax {
 			$this->send_error( __( 'Invalid log ID.', 'attendance-manager' ) );
 		}
 
-		$now   = $this->now();
+		$now = $this->now();
 		$today = $now->format( 'Y-m-d' );
-		$log   = ATM_DB::get_log_for_date( $user_id, $today );
 
-		if ( ! $log || (int) $log->id !== $log_id ) {
+		global $wpdb;
+		$table = $wpdb->prefix . ATM_DB::LOGS_TABLE;
+		$log = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT * FROM {$table} WHERE id = %d AND user_id = %d",
+				$log_id,
+				$user_id
+			)
+		);
+
+		if ( ! $log ) {
 			$this->send_error( __( 'Attendance record not found.', 'attendance-manager' ), 404 );
 		}
 
 		if ( empty( $log->check_in_time ) ) {
-			$this->send_error( __( 'You have not punched in today.', 'attendance-manager' ) );
+			$this->send_error( __( 'This shift has not been started.', 'attendance-manager' ) );
 		}
 
 		if ( ! empty( $log->check_out_time ) ) {
-			$this->send_error( __( 'You have already punched out today.', 'attendance-manager' ) );
+			$this->send_error( __( 'This shift has already been completed.', 'attendance-manager' ) );
 		}
 
-		// Save selfie.
 		$selfie_path = $this->process_selfie( $user_id, 'out' );
 
 		if ( empty( $selfie_path ) ) {
@@ -181,24 +181,23 @@ class ATM_Ajax {
 			$this->send_error( __( 'Could not record punch-out. Please try again.', 'attendance-manager' ) );
 		}
 
+		$daily_limit = get_option( 'atm_daily_punch_limit', 2 );
+		$punches_used = ATM_DB::get_today_punch_count( $user_id, $today );
+
 		$this->send_success(
 			sprintf(
-				/* translators: 1: punch-out time 2: hours worked */
-				__( 'Punched out at %1$s. You worked %2$s hours today.', 'attendance-manager' ),
+				__( 'Punched out at %1$s. You worked %2$s hours this shift.', 'attendance-manager' ),
 				esc_html( $check_out_time ),
 				esc_html( number_format( $working_hours, 2 ) )
 			),
 			array(
-				'check_out_time' => $check_out_time,
-				'working_hours'  => $working_hours,
-				'selfie_url'     => ATM_DB::get_selfie_url( $selfie_path ),
+				'check_out_time'           => $check_out_time,
+				'working_hours'            => $working_hours,
+				'selfie_url'               => ATM_DB::get_selfie_url( $selfie_path ),
+				'remaining_punches_allowed' => $daily_limit - $punches_used,
 			)
 		);
 	}
-
-	// -------------------------------------------------------------------------
-	// Submit Leave Request
-	// -------------------------------------------------------------------------
 
 	public function handle_submit_leave(): void {
 		check_ajax_referer( 'atm_leave_nonce', 'nonce' );
@@ -207,19 +206,17 @@ class ATM_Ajax {
 			$this->send_error( __( 'You are not authorised to perform this action.', 'attendance-manager' ), 403 );
 		}
 
-		$user_id      = get_current_user_id();
-		$leave_date   = isset( $_POST['leave_date'] )    ? sanitize_text_field( wp_unslash( $_POST['leave_date'] ) )    : '';
+		$user_id       = get_current_user_id();
+		$leave_date    = isset( $_POST['leave_date'] )    ? sanitize_text_field( wp_unslash( $_POST['leave_date'] ) )    : '';
 		$leave_date_to = isset( $_POST['leave_date_to'] ) ? sanitize_text_field( wp_unslash( $_POST['leave_date_to'] ) ) : '';
-		$leave_type   = isset( $_POST['leave_type'] )    ? sanitize_text_field( wp_unslash( $_POST['leave_type'] ) )    : '';
-		$reason       = isset( $_POST['reason'] )        ? sanitize_textarea_field( wp_unslash( $_POST['reason'] ) )    : '';
+		$leave_type    = isset( $_POST['leave_type'] )    ? sanitize_text_field( wp_unslash( $_POST['leave_type'] ) )    : '';
+		$reason        = isset( $_POST['reason'] )        ? sanitize_textarea_field( wp_unslash( $_POST['reason'] ) )    : '';
 
-		// Validate start date.
 		$date_from_obj = DateTime::createFromFormat( 'Y-m-d', $leave_date );
 		if ( ! $date_from_obj || $date_from_obj->format( 'Y-m-d' ) !== $leave_date ) {
 			$this->send_error( __( 'Please provide a valid start date.', 'attendance-manager' ) );
 		}
 
-		// Validate end date (defaults to start date if not provided).
 		if ( empty( $leave_date_to ) ) {
 			$leave_date_to = $leave_date;
 		} else {
@@ -249,10 +246,6 @@ class ATM_Ajax {
 		);
 	}
 
-	// -------------------------------------------------------------------------
-	// Admin: Approve / Reject Leave
-	// -------------------------------------------------------------------------
-
 	public function handle_update_leave_status(): void {
 		check_ajax_referer( 'atm_admin_nonce', 'nonce' );
 
@@ -279,7 +272,6 @@ class ATM_Ajax {
 
 		$this->send_success(
 			sprintf(
-				/* translators: %s: status */
 				__( 'Leave request has been %s.', 'attendance-manager' ),
 				esc_html( $status )
 			),

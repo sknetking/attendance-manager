@@ -2,9 +2,6 @@
 /**
  * Admin Dashboard — Attendance Manager
  *
- * Registers the top-level admin menu, renders the reporting dashboard,
- * and provides leave management actions (approve / reject).
- *
  * @package AttendanceManager
  * @since   1.0.0
  */
@@ -13,23 +10,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-/**
- * Class ATM_Admin
- */
 class ATM_Admin {
 
-	/**
-	 * Singleton instance.
-	 *
-	 * @var ATM_Admin|null
-	 */
 	private static ?ATM_Admin $instance = null;
 
-	/**
-	 * Returns the singleton instance.
-	 *
-	 * @return ATM_Admin
-	 */
 	public static function get_instance(): ATM_Admin {
 		if ( null === self::$instance ) {
 			self::$instance = new self();
@@ -37,23 +21,12 @@ class ATM_Admin {
 		return self::$instance;
 	}
 
-	/**
-	 * Constructor — wire up admin hooks.
-	 */
 	private function __construct() {
 		add_action( 'admin_menu', array( $this, 'register_admin_menu' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
 	}
 
-	// -------------------------------------------------------------------------
-	// Menu Registration
-	// -------------------------------------------------------------------------
-
-	/**
-	 * Register the top-level "Attendance Manager" menu and sub-pages.
-	 */
 	public function register_admin_menu(): void {
-		// Top-level page — dashboard / reporting.
 		add_menu_page(
 			__( 'Attendance Manager', 'attendance-manager' ),
 			__( 'Attendance', 'attendance-manager' ),
@@ -64,7 +37,6 @@ class ATM_Admin {
 			30
 		);
 
-		// Sub-page: Reporting (same as top-level).
 		add_submenu_page(
 			'attendance-manager',
 			__( 'Dashboard', 'attendance-manager' ),
@@ -74,7 +46,6 @@ class ATM_Admin {
 			array( $this, 'render_dashboard_page' )
 		);
 
-		// Sub-page: Leave Management.
 		add_submenu_page(
 			'attendance-manager',
 			__( 'Leave Requests', 'attendance-manager' ),
@@ -84,7 +55,6 @@ class ATM_Admin {
 			array( $this, 'render_leave_requests_page' )
 		);
 
-		// Sub-page: Employee Management (link to user list filtered by role).
 		add_submenu_page(
 			'attendance-manager',
 			__( 'Employees', 'attendance-manager' ),
@@ -93,22 +63,24 @@ class ATM_Admin {
 			'atm-employees',
 			array( $this, 'render_employees_page' )
 		);
+
+		// Hidden page for employee logs (not shown in menu)
+		add_submenu_page(
+			null, // This hides it from the menu
+			__( 'Employee Logs', 'attendance-manager' ),
+			__( 'Employee Logs', 'attendance-manager' ),
+			'manage_options',
+			'atm-employee-logs',
+			array( $this, 'render_employee_logs_page' )
+		);
 	}
 
-	// -------------------------------------------------------------------------
-	// Asset Enqueuing
-	// -------------------------------------------------------------------------
-
-	/**
-	 * Enqueue admin-specific styles and scripts only on plugin pages.
-	 *
-	 * @param string $hook The current admin page hook.
-	 */
 	public function enqueue_assets( string $hook ): void {
 		$plugin_pages = array(
 			'toplevel_page_attendance-manager',
 			'attendance_page_atm-leave-requests',
 			'attendance_page_atm-employees',
+			'admin_page_atm-employee-logs',
 		);
 
 		if ( ! in_array( $hook, $plugin_pages, true ) ) {
@@ -159,13 +131,6 @@ class ATM_Admin {
 		);
 	}
 
-	// -------------------------------------------------------------------------
-	// Dashboard / Reporting Page
-	// -------------------------------------------------------------------------
-
-	/**
-	 * Renders the main admin dashboard showing per-employee attendance summaries.
-	 */
 	public function render_dashboard_page(): void {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			wp_die( esc_html__( 'You do not have permission to view this page.', 'attendance-manager' ) );
@@ -175,19 +140,16 @@ class ATM_Admin {
 		$today     = new DateTime( 'now', $tz );
 		$month_str = $today->format( 'Y-m' );
 
-		// Date range: 1st of current month → today.
 		$date_from       = $today->format( 'Y-m-01' );
 		$date_to         = $today->format( 'Y-m-d' );
 		$working_days    = ATM_DB::count_working_days_this_month();
 		$all_logs        = ATM_DB::get_all_logs_for_range( $date_from, $date_to );
 
-		// Build a keyed lookup: [ user_id => [ 'Y-m-d' => log_object ] ].
 		$logs_by_user = array();
 		foreach ( $all_logs as $log ) {
 			$logs_by_user[ (int) $log->user_id ][ $log->log_date ] = $log;
 		}
 
-		// Fetch all users with the 'employee' role.
 		$employees = get_users( array( 'role' => 'employee', 'orderby' => 'display_name' ) );
 
 		?>
@@ -220,7 +182,6 @@ class ATM_Admin {
 					<p>
 						<?php
 						printf(
-							/* translators: %s: URL to add new user */
 							wp_kses(
 								__( 'No employees found. <a href="%s">Add users</a> and assign them the <strong>Employee</strong> role to see reports here.', 'attendance-manager' ),
 								array( 'a' => array( 'href' => array() ), 'strong' => array() )
@@ -238,15 +199,7 @@ class ATM_Admin {
 							<th scope="col"><?php esc_html_e( 'Days Present', 'attendance-manager' ); ?></th>
 							<th scope="col"><?php esc_html_e( 'Days Absent', 'attendance-manager' ); ?></th>
 							<th scope="col"><?php esc_html_e( 'Attendance %', 'attendance-manager' ); ?></th>
-							<?php
-							/**
-							 * Action to add extra header columns to the admin dashboard table.
-							 *
-							 * @since 1.0.0
-							 */
-							do_action( 'attendance_admin_dashboard_columns' );
-							?>
-							<th scope="col"><?php esc_html_e( 'Details', 'attendance-manager' ); ?></th>
+							<th scope="col"><?php esc_html_e( 'Actions', 'attendance-manager' ); ?></th>
 						</tr>
 					</thead>
 					<tbody>
@@ -270,41 +223,22 @@ class ATM_Admin {
 							</td>
 							<td>
 								<span class="atm-badge atm-badge-present"><?php echo esc_html( $days_present ); ?></span>
-							</td>
-							<td>
+								</td>
+								<td>
 								<span class="atm-badge atm-badge-absent"><?php echo esc_html( $days_absent ); ?></span>
-							</td>
-							<td>
+								</td>
+								<td>
 								<div class="atm-progress-wrap">
 									<div class="atm-progress-bar" style="width:<?php echo esc_attr( $pct ); ?>%"></div>
 									<span><?php echo esc_html( $pct ); ?>%</span>
 								</div>
-							</td>
-							<?php
-							/**
-							 * Action to add extra data cells matching dashboard column headers.
-							 *
-							 * @since 1.0.0
-							 * @param WP_User $employee The current employee object.
-							 * @param array   $user_logs Associative array [ 'Y-m-d' => log_object ].
-							 */
-							do_action( 'attendance_admin_dashboard_row_data', $employee, $user_logs );
-							?>
-							<td>
-								<button
-									class="button atm-toggle-details"
-									data-uid="<?php echo esc_attr( $uid ); ?>"
-									aria-expanded="false"
-								>
-									<?php esc_html_e( 'View Logs ▼', 'attendance-manager' ); ?>
-								</button>
-							</td>
-						</tr>
-						<tr class="atm-log-details" id="atm-log-<?php echo esc_attr( $uid ); ?>" style="display:none;">
-							<td colspan="5">
-								<?php $this->render_employee_log_table( $user_logs ); ?>
-							</td>
-						</tr>
+								</td>
+								<td>
+								<a href="<?php echo esc_url( admin_url( 'admin.php?page=atm-employee-logs&user_id=' . $uid ) ); ?>" class="button button-primary button-small">
+									<?php esc_html_e( 'View Logs', 'attendance-manager' ); ?>
+								</a>
+								</td>
+							</tr>
 					<?php endforeach; ?>
 					</tbody>
 				</table>
@@ -314,93 +248,275 @@ class ATM_Admin {
 	}
 
 	/**
-	 * Renders the expandable per-employee daily log table.
-	 *
-	 * @param array $user_logs Associative array [ 'Y-m-d' => log_object ].
+	 * Render Employee Logs Page with Pagination
 	 */
-	private function render_employee_log_table( array $user_logs ): void {
-		if ( empty( $user_logs ) ) {
-			echo '<p class="atm-no-logs">' . esc_html__( 'No logs recorded this month.', 'attendance-manager' ) . '</p>';
-			return;
-		}
-		?>
-		<table class="atm-log-inner-table widefat">
-			<thead>
-				<tr>
-					<th><?php esc_html_e( 'Date', 'attendance-manager' ); ?></th>
-					<th><?php esc_html_e( 'Punch In', 'attendance-manager' ); ?></th>
-					<th><?php esc_html_e( 'Punch In Photo', 'attendance-manager' ); ?></th>
-					<th><?php esc_html_e( 'Punch Out', 'attendance-manager' ); ?></th>
-					<th><?php esc_html_e( 'Punch Out Photo', 'attendance-manager' ); ?></th>
-					<th><?php esc_html_e( 'Coordinates', 'attendance-manager' ); ?></th>
-					<th><?php esc_html_e( 'Hours Worked', 'attendance-manager' ); ?></th>
-				</tr>
-			</thead>
-			<tbody>
-			<?php foreach ( $user_logs as $log ) : ?>
-				<tr>
-					<td><?php echo esc_html( date_i18n( get_option( 'date_format' ), strtotime( $log->log_date ) ) ); ?></td>
-					<td><?php echo $log->check_in_time ? esc_html( $log->check_in_time ) : '<em>—</em>'; ?></td>
-					<td>
-						<?php if ( ! empty( $log->punch_in_selfie ) ) :
-							$in_url = ATM_DB::get_selfie_url( $log->punch_in_selfie );
-						?>
-							<a href="<?php echo esc_url( $in_url ); ?>" target="_blank" rel="noopener noreferrer">
-								<img src="<?php echo esc_url( $in_url ); ?>" class="atm-admin-selfie-thumb" alt="<?php esc_attr_e( 'Punch In', 'attendance-manager' ); ?>">
-							</a>
-						<?php else : ?>
-							<em>—</em>
-						<?php endif; ?>
-					</td>
-					<td><?php echo $log->check_out_time ? esc_html( $log->check_out_time ) : '<em>—</em>'; ?></td>
-					<td>
-						<?php if ( ! empty( $log->punch_out_selfie ) ) :
-							$out_url = ATM_DB::get_selfie_url( $log->punch_out_selfie );
-						?>
-							<a href="<?php echo esc_url( $out_url ); ?>" target="_blank" rel="noopener noreferrer">
-								<img src="<?php echo esc_url( $out_url ); ?>" class="atm-admin-selfie-thumb" alt="<?php esc_attr_e( 'Punch Out', 'attendance-manager' ); ?>">
-							</a>
-						<?php else : ?>
-							<em>—</em>
-						<?php endif; ?>
-					</td>
-					<td>
-						<?php if ( $log->latitude && $log->longitude ) : ?>
-							<a href="https://maps.google.com/?q=<?php echo esc_attr( $log->latitude ); ?>,<?php echo esc_attr( $log->longitude ); ?>" target="_blank" rel="noopener noreferrer">
-								<?php echo esc_html( $log->latitude ) . ', ' . esc_html( $log->longitude ); ?>
-							</a>
-						<?php else : ?>
-							<em><?php esc_html_e( 'Not recorded', 'attendance-manager' ); ?></em>
-						<?php endif; ?>
-					</td>
-					<td>
-						<?php if ( null !== $log->working_hours ) :
-							printf( esc_html__( '%s hrs', 'attendance-manager' ), esc_html( number_format( (float) $log->working_hours, 2 ) ) );
-						else : ?>
-							<em>—</em>
-						<?php endif; ?>
-					</td>
-				</tr>
-			<?php endforeach; ?>
-			</tbody>
-		</table>
-		<?php
-	}
 
-	// -------------------------------------------------------------------------
-	// Leave Requests Page
-	// -------------------------------------------------------------------------
+/**
+ * Render Employee Logs Page with Pagination
+ */
+public function render_employee_logs_page(): void {
+    if ( ! current_user_can( 'manage_options' ) ) {
+        wp_die( esc_html__( 'You do not have permission to view this page.', 'attendance-manager' ) );
+    }
+
+    $user_id = isset( $_GET['user_id'] ) ? (int) $_GET['user_id'] : 0;
+    
+    // If no user_id is provided, show employee selector
+    if ( $user_id === 0 ) {
+        $this->render_employee_selector();
+        return;
+    }
+    
+    $employee = get_userdata( $user_id );
+
+    if ( ! $employee ) {
+        $this->render_employee_selector( __( 'Invalid employee selected. Please choose an employee below.', 'attendance-manager' ) );
+        return;
+    }
+
+    // Pagination setup
+    $current_page = isset( $_GET['paged'] ) ? max( 1, (int) $_GET['paged'] ) : 1;
+    $per_page = 25;
+    $offset = ( $current_page - 1 ) * $per_page;
+
+    global $wpdb;
+    $table = $wpdb->prefix . ATM_DB::LOGS_TABLE;
+
+    $total_records = $wpdb->get_var(
+        $wpdb->prepare(
+            "SELECT COUNT(*) FROM {$table} WHERE user_id = %d",
+            $user_id
+        )
+    );
+
+    $logs = $wpdb->get_results(
+        $wpdb->prepare(
+            "SELECT * FROM {$table} WHERE user_id = %d ORDER BY log_date DESC, shift_number ASC LIMIT %d OFFSET %d",
+            $user_id,
+            $per_page,
+            $offset
+        )
+    );
+
+    $total_pages = ceil( $total_records / $per_page );
+    
+    // Get employee name safely
+    $employee_name = ! empty( $employee->display_name ) ? $employee->display_name : ( ! empty( $employee->user_login ) ? $employee->user_login : __( 'Employee', 'attendance-manager' ) );
+
+    ?>
+    <div class="wrap atm-admin-wrap">
+        <h1>
+            <?php echo esc_html__( 'Employee Logs', 'attendance-manager' ); ?>: 
+            <?php echo esc_html( $employee_name ); ?>
+        </h1>
+        
+        <div class="tablenav top">
+            <div class="alignleft actions">
+                <a href="<?php echo esc_url( admin_url( 'admin.php?page=atm-employee-logs' ) ); ?>" class="button">
+                    <?php esc_html_e( '← Select Different Employee', 'attendance-manager' ); ?>
+                </a>
+                <a href="<?php echo esc_url( admin_url( 'admin.php?page=attendance-manager' ) ); ?>" class="button">
+                    <?php esc_html_e( '← Back to Dashboard', 'attendance-manager' ); ?>
+                </a>
+            </div>
+            <div class="tablenav-pages">
+                <?php
+                if ( $total_pages > 1 ) {
+                    echo paginate_links( array(
+                        'base'      => add_query_arg( 'paged', '%#%' ),
+                        'format'    => '',
+                        'prev_text' => '&laquo;',
+                        'next_text' => '&raquo;',
+                        'total'     => $total_pages,
+                        'current'   => $current_page,
+                    ) );
+                }
+                ?>
+            </div>
+        </div>
+
+        <?php if ( empty( $logs ) ) : ?>
+            <div class="notice notice-warning">
+                <p><?php esc_html_e( 'No attendance records found for this employee.', 'attendance-manager' ); ?></p>
+            </div>
+        <?php else : ?>
+            <table class="wp-list-table widefat fixed striped">
+                <thead>
+                    <tr>
+                        <th><?php esc_html_e( 'Date', 'attendance-manager' ); ?></th>
+                        <th><?php esc_html_e( 'Shift #', 'attendance-manager' ); ?></th>
+                        <th><?php esc_html_e( 'Punch In', 'attendance-manager' ); ?></th>
+                        <th><?php esc_html_e( 'Punch In Photo', 'attendance-manager' ); ?></th>
+                        <th><?php esc_html_e( 'Punch Out', 'attendance-manager' ); ?></th>
+                        <th><?php esc_html_e( 'Punch Out Photo', 'attendance-manager' ); ?></th>
+                        <th><?php esc_html_e( 'Coordinates', 'attendance-manager' ); ?></th>
+                        <th><?php esc_html_e( 'Hours Worked', 'attendance-manager' ); ?></th>
+                    </tr>
+                </thead>
+                <tbody>
+                <?php foreach ( $logs as $log ) : 
+                    // Safely get log data with null checks
+                    $log_date = ! empty( $log->log_date ) ? date_i18n( get_option( 'date_format' ), strtotime( $log->log_date ) ) : '—';
+                    $shift_number = ! empty( $log->shift_number ) ? (int) $log->shift_number : 0;
+                    $check_in_time = ! empty( $log->check_in_time ) ? esc_html( $log->check_in_time ) : '—';
+                    $check_out_time = ! empty( $log->check_out_time ) ? esc_html( $log->check_out_time ) : '—';
+                    $working_hours = ! empty( $log->working_hours ) ? number_format( (float) $log->working_hours, 2 ) . ' hrs' : '—';
+                    
+                    // Coordinates
+                    $coordinates = '—';
+                    if ( ! empty( $log->latitude ) && ! empty( $log->longitude ) ) {
+                        $coordinates = '<a href="https://maps.google.com/?q=' . esc_attr( $log->latitude ) . ',' . esc_attr( $log->longitude ) . '" target="_blank" rel="noopener noreferrer">' 
+                                     . esc_html( $log->latitude ) . ', ' . esc_html( $log->longitude ) . '</a>';
+                    }
+                    
+                    // Selfie images
+                    $punch_in_photo = '—';
+                    if ( ! empty( $log->punch_in_selfie ) ) {
+                        $in_url = ATM_DB::get_selfie_url( $log->punch_in_selfie );
+                        if ( ! empty( $in_url ) ) {
+                            $punch_in_photo = '<a href="' . esc_url( $in_url ) . '" target="_blank" rel="noopener noreferrer">
+                                                <img src="' . esc_url( $in_url ) . '" class="atm-admin-selfie-thumb" alt="' . esc_attr__( 'Punch In', 'attendance-manager' ) . '" style="width:40px;height:40px;object-fit:cover;border-radius:4px;">
+                                              </a>';
+                        }
+                    }
+                    
+                    $punch_out_photo = '—';
+                    if ( ! empty( $log->punch_out_selfie ) ) {
+                        $out_url = ATM_DB::get_selfie_url( $log->punch_out_selfie );
+                        if ( ! empty( $out_url ) ) {
+                            $punch_out_photo = '<a href="' . esc_url( $out_url ) . '" target="_blank" rel="noopener noreferrer">
+                                                <img src="' . esc_url( $out_url ) . '" class="atm-admin-selfie-thumb" alt="' . esc_attr__( 'Punch Out', 'attendance-manager' ) . '" style="width:40px;height:40px;object-fit:cover;border-radius:4px;">
+                                              </a>';
+                        }
+                    }
+                ?>
+                    <tr>
+                        <td><?php echo esc_html( $log_date ); ?></td>
+                        <td>#<?php echo esc_html( $shift_number ); ?></td>
+                        <td><?php echo $check_in_time; ?></td>
+                        <td><?php echo $punch_in_photo; ?></td>
+                        <td><?php echo $check_out_time; ?></td>
+                        <td><?php echo $punch_out_photo; ?></td>
+                        <td><?php echo $coordinates; ?></td>
+                        <td><?php echo esc_html( $working_hours ); ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+
+            <div class="tablenav bottom">
+                <div class="tablenav-pages">
+                    <?php
+                    if ( $total_pages > 1 ) {
+                        echo paginate_links( array(
+                            'base'      => add_query_arg( 'paged', '%#%' ),
+                            'format'    => '',
+                            'prev_text' => '&laquo;',
+                            'next_text' => '&raquo;',
+                            'total'     => $total_pages,
+                            'current'   => $current_page,
+                        ) );
+                    }
+                    ?>
+                </div>
+            </div>
+
+            <p class="description">
+                <?php 
+                $start_record = ( ( $current_page - 1 ) * $per_page ) + 1;
+                $end_record = min( $current_page * $per_page, $total_records );
+                echo sprintf( 
+                    esc_html__( 'Showing %d to %d of %d records', 'attendance-manager' ), 
+                    $start_record,
+                    $end_record,
+                    $total_records
+                ); 
+                ?>
+            </p>
+        <?php endif; ?>
+    </div>
+    <?php
+}
+
+/**
+ * Render employee selector for logs page
+ */
+private function render_employee_selector( $error_message = '' ): void {
+    $employees = get_users( array( 'role' => 'employee', 'orderby' => 'display_name' ) );
+    
+    ?>
+    <div class="wrap atm-admin-wrap">
+        <h1><?php esc_html_e( 'Employee Logs', 'attendance-manager' ); ?></h1>
+        
+        <?php if ( ! empty( $error_message ) ) : ?>
+            <div class="notice notice-error">
+                <p><?php echo esc_html( $error_message ); ?></p>
+            </div>
+        <?php endif; ?>
+        
+        <div class="card" style="max-width: 500px; margin-top: 20px;">
+            <h2><?php esc_html_e( 'Select Employee', 'attendance-manager' ); ?></h2>
+            <p><?php esc_html_e( 'Please choose an employee to view their attendance logs.', 'attendance-manager' ); ?></p>
+            
+            <form method="get" action="">
+                <input type="hidden" name="page" value="atm-employee-logs">
+                <select name="user_id" id="employee-select" style="width: 100%; padding: 8px; margin-bottom: 15px;" required>
+                    <option value=""><?php esc_html_e( '— Select Employee —', 'attendance-manager' ); ?></option>
+                    <?php foreach ( $employees as $employee ) : 
+                        $display_name = ! empty( $employee->display_name ) ? $employee->display_name : $employee->user_login;
+                    ?>
+                        <option value="<?php echo esc_attr( $employee->ID ); ?>">
+                            <?php echo esc_html( $display_name ); ?> (<?php echo esc_html( $employee->user_email ); ?>)
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+                
+                <?php if ( empty( $employees ) ) : ?>
+                    <div class="notice notice-warning">
+                        <p><?php esc_html_e( 'No employees found. Please add users with the Employee role.', 'attendance-manager' ); ?></p>
+                    </div>
+                    <a href="<?php echo esc_url( admin_url( 'user-new.php' ) ); ?>" class="button button-primary">
+                        <?php esc_html_e( 'Add Employee', 'attendance-manager' ); ?>
+                    </a>
+                <?php else : ?>
+                    <button type="submit" class="button button-primary"><?php esc_html_e( 'View Logs', 'attendance-manager' ); ?></button>
+                <?php endif; ?>
+                
+                <a href="<?php echo esc_url( admin_url( 'admin.php?page=attendance-manager' ) ); ?>" class="button">
+                    <?php esc_html_e( 'Cancel', 'attendance-manager' ); ?>
+                </a>
+            </form>
+        </div>
+        
+        <style>
+            .card {
+                background: #fff;
+                border: 1px solid #ccd0d4;
+                border-radius: 4px;
+                padding: 20px;
+                margin: 20px 0;
+                box-shadow: 0 1px 1px rgba(0,0,0,.04);
+            }
+            #employee-select {
+                font-size: 14px;
+                height: auto;
+            }
+        </style>
+    </div>
+    <?php
+}
+
 
 	/**
-	 * Renders the leave requests management page.
+	 * Render employee selector for logs page
 	 */
+
 	public function render_leave_requests_page(): void {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			wp_die( esc_html__( 'You do not have permission to view this page.', 'attendance-manager' ) );
 		}
 
-		// Tab-based filtering.
-		$current_tab = isset( $_GET['tab'] ) ? sanitize_key( $_GET['tab'] ) : 'pending'; // phpcs:ignore WordPress.Security.NonceVerification
+		$current_tab = isset( $_GET['tab'] ) ? sanitize_key( $_GET['tab'] ) : 'pending';
 		$valid_tabs  = array( 'all', 'pending', 'approved', 'rejected' );
 		if ( ! in_array( $current_tab, $valid_tabs, true ) ) {
 			$current_tab = 'pending';
@@ -470,16 +586,10 @@ class ATM_Admin {
 							</td>
 							<td>
 								<?php if ( 'pending' === $leave->status ) : ?>
-									<button
-										class="button button-primary atm-approve-leave"
-										data-id="<?php echo esc_attr( $leave->id ); ?>"
-									>
+									<button class="button button-primary atm-approve-leave" data-id="<?php echo esc_attr( $leave->id ); ?>">
 										<?php esc_html_e( 'Approve', 'attendance-manager' ); ?>
 									</button>
-									<button
-										class="button atm-reject-leave"
-										data-id="<?php echo esc_attr( $leave->id ); ?>"
-									>
+									<button class="button atm-reject-leave" data-id="<?php echo esc_attr( $leave->id ); ?>">
 										<?php esc_html_e( 'Reject', 'attendance-manager' ); ?>
 									</button>
 								<?php else : ?>
@@ -495,13 +605,6 @@ class ATM_Admin {
 		<?php
 	}
 
-	// -------------------------------------------------------------------------
-	// Employee Management Page
-	// -------------------------------------------------------------------------
-
-	/**
-	 * Renders the employee management overview page with quick links.
-	 */
 	public function render_employees_page(): void {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			wp_die( esc_html__( 'You do not have permission to view this page.', 'attendance-manager' ) );
@@ -542,8 +645,11 @@ class ATM_Admin {
 								<a href="<?php echo esc_url( admin_url( 'user-edit.php?user_id=' . $emp->ID ) ); ?>" class="button button-small">
 									<?php esc_html_e( 'Edit', 'attendance-manager' ); ?>
 								</a>
-								<a href="<?php echo esc_url( admin_url( 'admin.php?page=attendance-manager&employee=' . $emp->ID ) ); ?>" class="button button-small">
+								<a href="<?php echo esc_url( admin_url( 'admin.php?page=atm-employee-logs&user_id=' . $emp->ID ) ); ?>" class="button button-small">
 									<?php esc_html_e( 'View Logs', 'attendance-manager' ); ?>
+								</a>
+								<a href="<?php echo esc_url( admin_url( 'admin.php?page=attendance-manager&employee=' . $emp->ID ) ); ?>" class="button button-small">
+									<?php esc_html_e( 'Dashboard', 'attendance-manager' ); ?>
 								</a>
 							</td>
 						</tr>

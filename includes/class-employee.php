@@ -30,16 +30,11 @@ class ATM_Employee {
 		add_action( 'wp_enqueue_scripts', array( $this, 'enqueue_assets' ) );
 	}
 
-	// -------------------------------------------------------------------------
-	// Assets
-	// -------------------------------------------------------------------------
-
 	public function enqueue_assets(): void {
 		if ( ! is_user_logged_in() ) {
 			return;
 		}
 
-		// Flatpickr (date-range picker).
 		wp_enqueue_style(
 			'flatpickr',
 			'https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css',
@@ -100,10 +95,6 @@ class ATM_Employee {
 		);
 	}
 
-	// -------------------------------------------------------------------------
-	// Shortcode
-	// -------------------------------------------------------------------------
-
 	public function render_portal(): string {
 		if ( ! is_user_logged_in() ) {
 			return $this->render_login_prompt();
@@ -114,10 +105,8 @@ class ATM_Employee {
 		$now        = new DateTime( 'now', $tz );
 		$today      = $now->format( 'Y-m-d' );
 
-		$today_log   = ATM_DB::get_log_for_date( $user_id, $today );
-		$checked_in  = ! empty( $today_log->check_in_time );
-		$checked_out = ! empty( $today_log->check_out_time );
-
+		$today_logs   = ATM_DB::get_all_logs_for_date( $user_id, $today );
+		$active_shift = ATM_DB::get_active_shift( $user_id, $today );
 		$personal_logs  = ATM_DB::get_logs_by_user( $user_id, 30 );
 		$leave_requests = ATM_DB::get_leave_requests_by_user( $user_id );
 
@@ -133,7 +122,6 @@ class ATM_Employee {
 			
 			<!-- ── SIDEBAR NAVIGATION LEFT ──────────────────────────── -->
 			<aside class="bg-white border-b md:border-b-0 md:border-r border-slate-200 flex flex-col p-6">
-				<!-- Brand Header Display -->
 				<div class="flex items-center gap-4 pb-6 border-b border-slate-100 mb-6">
 					<div class="relative w-12 h-12 shrink-0">
 						<?php echo get_avatar( $user_id, 48, '', '', array( 'class' => 'rounded-xl object-cover border-2 border-slate-100 shadow-sm' ) ); ?>
@@ -144,7 +132,6 @@ class ATM_Employee {
 					</div>
 				</div>
 
-				<!-- Navigation Actions -->
 				<nav class="flex flex-col gap-1 flex-1">
 					<button class="atm-tab-trigger flex items-center gap-3 w-full px-4 py-3 text-sm font-semibold rounded-xl text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-all active-tab" data-target="tab-attendance">
 						<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor" class="w-[18px] h-[18px]">
@@ -175,7 +162,6 @@ class ATM_Employee {
 					</button>
 				</nav>
 
-				<!-- Sidebar Action Log Out Layout Element -->
 				<div class="pt-4 border-t border-slate-100 mt-auto">
 					<a href="<?php echo esc_url( wp_logout_url( get_permalink() ) ); ?>" class="flex items-center gap-3 px-4 py-3 text-sm font-semibold text-[#d7361b] hover:bg-red-50 rounded-xl transition-colors duration-150">
 						<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor" class="w-[18px] h-[18px]">
@@ -186,27 +172,23 @@ class ATM_Employee {
 				</div>
 			</aside>
 
-			<!-- ── MAIN DISPLAY RIGHT CANVAS ───────────────────────── -->
 			<main class="p-6 md:p-8 flex flex-col overflow-hidden">
 				
-				<!-- Canvas Dynamic Floating Header Display Meta Bar -->
 				<header class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-200 mb-6 p-4">
 					<div>
 						<p class="text-xs font-bold text-slate-400 uppercase tracking-widest"><?php esc_html_e( 'Current Date & Time', 'attendance-manager' ); ?></p>
 						 <p class="text-sm font-semibold text-slate-700 mt-0.5">
 							<?php 
-							// Fix: Use DateTime format directly or current_time()
 							echo esc_html( $now->format( get_option( 'date_format' ) . ' — ' . get_option( 'time_format' ) ) ); 
 							?>
 						</p>
 					</div>
 					
-					<!-- Live Header Operational State Badge Indicator Elements -->
 					<div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white border border-slate-200 shadow-sm self-start sm:self-auto">
-						<?php if ( $checked_in && ! $checked_out ) : ?>
+						<?php if ( $active_shift ) : ?>
 							<span class="w-2 h-2 rounded-full bg-[#d7361b] animate-pulse"></span>
 							<span class="text-xs font-bold text-slate-700"><?php esc_html_e( 'On Duty', 'attendance-manager' ); ?></span>
-						<?php elseif ( $checked_in && $checked_out ) : ?>
+						<?php elseif ( ! empty( $today_logs ) && !empty(end( $today_logs )->check_out_time) ) : ?>
 							<span class="w-2 h-2 rounded-full bg-[#a2d149]"></span>
 							<span class="text-xs font-bold text-slate-700"><?php esc_html_e( 'Shift Completed', 'attendance-manager' ); ?></span>
 						<?php else : ?>
@@ -216,10 +198,8 @@ class ATM_Employee {
 					</div>
 				</header>
 
-				<!-- Global Async Alert Notification Output Node Context Wrapper -->
 				<div id="atm-message" class="p-4 mb-6 text-sm font-semibold rounded-xl bg-white border border-slate-200 hidden" role="alert"></div>
 
-				<!-- ── TAB CONTENT PAGE #1: ATTENDANCE SYSTEM CONTROLLER ── -->
 				<div id="tab-attendance" class="atm-tab-panel">
 					<div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
 						<div class="mb-6">
@@ -227,78 +207,108 @@ class ATM_Employee {
 							<p class="text-xs font-medium text-slate-400 mt-0.5"><?php esc_html_e( 'Punch in and out with photo verification.', 'attendance-manager' ); ?></p>
 						</div>
 
-						<?php if ( $checked_in && $checked_out ) : ?>
-							<!-- State: Complete Operational Parameters Logged Out -->
-							<div class="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4 rounded-xl bg-slate-50 border border-slate-100 mb-6">
-								<div class="flex flex-col gap-1">
-									<span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider"><?php esc_html_e( 'Punch In', 'attendance-manager' ); ?></span>
-									<span class="text-sm font-bold text-slate-700"><?php echo esc_html( $today_log->check_in_time ); ?></span>
-								</div>
-								<div class="flex flex-col gap-1">
-									<span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider"><?php esc_html_e( 'Punch Out', 'attendance-manager' ); ?></span>
-									<span class="text-sm font-bold text-slate-700"><?php echo esc_html( $today_log->check_out_time ); ?></span>
-								</div>
-								<div class="flex flex-col gap-1">
-									<span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider"><?php esc_html_e( 'Total Hours', 'attendance-manager' ); ?></span>
-									<span class="text-sm font-bold text-slate-800"><?php echo esc_html( number_format( (float) $today_log->working_hours, 2 ) ); ?> hrs</span>
-								</div>
+						<?php
+						$daily_limit = get_option( 'atm_daily_punch_limit', 2 );
+						$punches_used = count( $today_logs );
+						$punches_remaining = max( 0, $daily_limit - $punches_used );
+						?>
+						
+						<div class="mb-4 p-3 bg-slate-50 rounded-lg border border-slate-200">
+							<div class="flex justify-between items-center text-sm">
+								<span class="font-semibold text-slate-600"><?php esc_html_e( 'Today\'s Punches:', 'attendance-manager' ); ?></span>
+								<span class="font-bold text-slate-800"><?php echo esc_html( $punches_used ); ?> / <?php echo esc_html( $daily_limit ); ?></span>
 							</div>
-
-							<!-- Display Saved Static Snapshots -->
-							<div class="flex flex-wrap gap-4 mb-6">
-								<?php if ( $today_log->punch_in_selfie ) : ?>
-									<div class="flex flex-col gap-1.5">
-										<span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider"><?php esc_html_e( 'Punch In Photo', 'attendance-manager' ); ?></span>
-										<a href="<?php echo esc_url( ATM_DB::get_selfie_url( $today_log->punch_in_selfie ) ); ?>" target="_blank" rel="noopener" class="block w-24 h-24 rounded-lg overflow-hidden border border-slate-200 hover:opacity-90 transition-opacity">
-											<img src="<?php echo esc_url( ATM_DB::get_selfie_url( $today_log->punch_in_selfie ) ); ?>" class="w-full h-full object-cover" alt="Punch In Snapshot">
-										</a>
-									</div>
-								<?php endif; ?>
-								<?php if ( $today_log->punch_out_selfie ) : ?>
-									<div class="flex flex-col gap-1.5">
-										<span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider"><?php esc_html_e( 'Punch Out Photo', 'attendance-manager' ); ?></span>
-										<a href="<?php echo esc_url( ATM_DB::get_selfie_url( $today_log->punch_out_selfie ) ); ?>" target="_blank" rel="noopener" class="block w-24 h-24 rounded-lg overflow-hidden border border-slate-200 hover:opacity-90 transition-opacity">
-											<img src="<?php echo esc_url( ATM_DB::get_selfie_url( $today_log->punch_out_selfie ) ); ?>" class="w-full h-full object-cover" alt="Punch Out Snapshot">
-										</a>
-									</div>
-								<?php endif; ?>
-							</div>
-							<p class="text-sm font-semibold text-[#a2d149] bg-green-50/50 border border-green-100 px-4 py-3 rounded-xl inline-flex items-center gap-2"><?php esc_html_e( '✓ Today\'s attendance has been recorded.', 'attendance-manager' ); ?></p>
-
-						<?php elseif ( $checked_in ) : ?>
-							<!-- State: Active Operational Parameters Frame Waiting Logout -->
-							<div class="p-4 rounded-xl bg-slate-50 border border-slate-100 mb-6 inline-flex flex-col gap-1">
-								<span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider"><?php esc_html_e( 'Punch In At', 'attendance-manager' ); ?></span>
-								<span class="text-sm font-bold text-slate-700"><?php echo esc_html( $today_log->check_in_time ); ?></span>
-							</div>
-							
-							<?php if ( $today_log->punch_in_selfie ) : ?>
-								<div class="mb-6 flex flex-col gap-1.5">
-									<span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider"><?php esc_html_e( 'Punch In Photo', 'attendance-manager' ); ?></span>
-									<a href="<?php echo esc_url( ATM_DB::get_selfie_url( $today_log->punch_in_selfie ) ); ?>" target="_blank" rel="noopener" class="block w-24 h-24 rounded-lg overflow-hidden border border-slate-200">
-										<img src="<?php echo esc_url( ATM_DB::get_selfie_url( $today_log->punch_in_selfie ) ); ?>" class="w-full h-full object-cover" alt="Session Tracking">
-									</a>
-								</div>
+							<?php if ( $punches_remaining > 0 && ! $active_shift ): ?>
+								<p class="text-xs text-slate-500 mt-1">
+									<?php echo sprintf( __( 'You can punch in %d more time(s) today.', 'attendance-manager' ), $punches_remaining ); ?>
+								</p>
+							<?php elseif ( $active_shift ): ?>
+								<p class="text-xs text-[#d7361b] mt-1">
+									<?php esc_html_e( 'You have an active shift. Please punch out to complete it.', 'attendance-manager' ); ?>
+								</p>
+							<?php elseif ( $punches_used >= $daily_limit && ! $active_shift ): ?>
+								<p class="text-xs text-[#d7361b] mt-1">
+									<?php esc_html_e( 'You have reached your daily punch limit.', 'attendance-manager' ); ?>
+								</p>
 							<?php endif; ?>
+						</div>
 
-							<p class="text-xs font-semibold text-slate-400 mb-4"><?php esc_html_e( 'Please take a selfie to clock out and complete your shift.', 'attendance-manager' ); ?></p>
-							<button id="atm-action-btn" class="inline-flex items-center gap-2 justify-center px-5 py-3 text-sm font-bold text-white bg-[#d7361b] hover:bg-[#c02f16] shadow-sm rounded-xl transition-all" data-action="checkout" data-log-id="<?php echo esc_attr( $today_log->id ); ?>">
-								<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6.827 6.175A2.31 2.31 0 0 1 5.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 0 0-1.134-.175 2.31 2.31 0 0 1-1.64-1.055l-.822-1.316A2.192 2.192 0 0 0 14.502 4h-5.004c-.53 0-1.024.195-1.408.531l-.822 1.316ZM12 10.5a3.75 3.75 0 1 0 0 7.5 3.75 3.75 0 0 0 0-7.5ZM19.5 10.5h.008v.008h-.008V10.5Z" /></svg>
-								<?php esc_html_e( 'Punch Out', 'attendance-manager' ); ?>
+						<?php if ( ! empty( $today_logs ) ): ?>
+							<div class="mb-6">
+								<h4 class="text-sm font-bold text-slate-700 mb-3"><?php esc_html_e( 'Today\'s Shifts', 'attendance-manager' ); ?></h4>
+								<div class="w-full overflow-x-auto border border-slate-200 rounded-xl">
+									<table class="w-full border-collapse text-left text-xs font-medium text-slate-500">
+										<thead class="bg-slate-50">
+											<tr>
+												<th class="px-3 py-2"><?php esc_html_e( 'Shift #', 'attendance-manager' ); ?></th>
+												<th class="px-3 py-2"><?php esc_html_e( 'Punch In', 'attendance-manager' ); ?></th>
+												<th class="px-3 py-2"><?php esc_html_e( 'Photo', 'attendance-manager' ); ?></th>
+												<th class="px-3 py-2"><?php esc_html_e( 'Punch Out', 'attendance-manager' ); ?></th>
+												<th class="px-3 py-2"><?php esc_html_e( 'Photo', 'attendance-manager' ); ?></th>
+												<th class="px-3 py-2"><?php esc_html_e( 'Hours', 'attendance-manager' ); ?></th>
+											</tr>
+										</thead>
+										<tbody class="divide-y divide-slate-100">
+										<?php foreach ( $today_logs as $shift ): ?>
+											<tr>
+												<td class="px-3 py-2 font-semibold">#<?php echo esc_html( $shift->shift_number ); ?></td>
+												<td class="px-3 py-2"><?php echo esc_html( $shift->check_in_time ?? '' ); ?></td>
+												<td class="px-3 py-2">
+													<?php if ( ! empty( $shift->punch_in_selfie ) ): ?>
+														<a href="<?php echo esc_url( ATM_DB::get_selfie_url( $shift->punch_in_selfie ) ); ?>" target="_blank" class="text-blue-600 hover:underline">View</a>
+													<?php else: ?>
+														—
+													<?php endif; ?>
+												</tr>
+												<td class="px-3 py-2"><?php echo ! empty( $shift->check_out_time ) ? esc_html( $shift->check_out_time ) : '<span class="text-[#d7361b]">Active</span>'; ?></td>
+												<td class="px-3 py-2">
+													<?php if ( ! empty( $shift->punch_out_selfie ) ): ?>
+														<a href="<?php echo esc_url( ATM_DB::get_selfie_url( $shift->punch_out_selfie ) ); ?>" target="_blank" class="text-blue-600 hover:underline">View</a>
+													<?php elseif ( ! empty( $shift->check_out_time ) ): ?>
+														—
+													<?php else: ?>
+														<span class="text-slate-400">Pending</span>
+													<?php endif; ?>
+												</td>
+												<td class="px-3 py-2 font-semibold">
+													<?php echo ! empty( $shift->working_hours ) ? esc_html( number_format( (float) $shift->working_hours, 2 ) ) . ' hrs' : '—'; ?>
+												</td>
+											</tr>
+										<?php endforeach; ?>
+										</tbody>
+									</table>
+								</div>
+							</div>
+						<?php endif; ?>
+
+						<?php if ( $active_shift ): ?>
+							<button id="atm-action-btn" 
+									class="inline-flex items-center gap-2 justify-center px-5 py-3 text-sm font-bold text-white bg-[#d7361b] hover:bg-[#c02f16] shadow-sm rounded-xl transition-all" 
+									data-action="checkout" 
+									data-log-id="<?php echo esc_attr( $active_shift->id ); ?>">
+								<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor" class="w-4 h-4">
+									<path stroke-linecap="round" stroke-linejoin="round" d="M6.827 6.175A2.31 2.31 0 0 1 5.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 0 0-1.134-.175 2.31 2.31 0 0 1-1.64-1.055l-.822-1.316A2.192 2.192 0 0 0 14.502 4h-5.004c-.53 0-1.024.195-1.408.531l-.822 1.316ZM12 10.5a3.75 3.75 0 1 0 0 7.5 3.75 3.75 0 0 0 0-7.5ZM19.5 10.5h.008v.008h-.008V10.5Z" />
+								</svg>
+								<?php echo sprintf( __( 'Punch Out (Active Shift #%d)', 'attendance-manager' ), $active_shift->shift_number ); ?>
 							</button>
 
-						<?php else : ?>
-							<!-- State: System Offline Missing Core Logs Frame Matrix -->
-							<p class="text-xs font-semibold text-slate-400 mb-4"><?php esc_html_e( 'Please take a selfie and allow location access to clock in.', 'attendance-manager' ); ?></p>
-							<button id="atm-action-btn" class="inline-flex items-center gap-2 justify-center px-5 py-3 text-sm font-bold text-white bg-[#a2d149] hover:bg-[#92be40] shadow-sm rounded-xl transition-all" data-action="checkin">
-								<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6.827 6.175A2.31 2.31 0 0 1 5.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 0 0-1.134-.175 2.31 2.31 0 0 1-1.64-1.055l-.822-1.316A2.192 2.192 0 0 0 14.502 4h-5.004c-.53 0-1.024.195-1.408.531l-.822 1.316ZM12 10.5a3.75 3.75 0 1 0 0 7.5 3.75 3.75 0 0 0 0-7.5ZM19.5 10.5h.008v.008h-.008V10.5Z" /></svg>
-								<?php esc_html_e( 'Punch In', 'attendance-manager' ); ?>
+						<?php elseif ( $punches_remaining > 0 ): ?>
+							<button id="atm-action-btn" 
+									class="inline-flex items-center gap-2 justify-center px-5 py-3 text-sm font-bold text-white bg-[#a2d149] hover:bg-[#92be40] shadow-sm rounded-xl transition-all" 
+									data-action="checkin">
+								<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor" class="w-4 h-4">
+									<path stroke-linecap="round" stroke-linejoin="round" d="M6.827 6.175A2.31 2.31 0 0 1 5.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 0 0-1.134-.175 2.31 2.31 0 0 1-1.64-1.055l-.822-1.316A2.192 2.192 0 0 0 14.502 4h-5.004c-.53 0-1.024.195-1.408.531l-.822 1.316ZM12 10.5a3.75 3.75 0 1 0 0 7.5 3.75 3.75 0 0 0 0-7.5ZM19.5 10.5h.008v.008h-.008V10.5Z" />
+								</svg>
+								<?php echo sprintf( __( 'Punch In (Remaining: %d/%d)', 'attendance-manager' ), $punches_remaining, $daily_limit ); ?>
 							</button>
+						<?php else: ?>
+							<div class="p-4 rounded-xl bg-slate-100 border border-slate-200 text-center">
+								<p class="text-sm font-semibold text-slate-600"><?php esc_html_e( 'You have reached your daily punch limit. Come back tomorrow!', 'attendance-manager' ); ?></p>
+							</div>
 						<?php endif; ?>
 					</div>
 				</div>
 
-				<!-- ── TAB CONTENT PAGE #2: LEAVE ALLOCATION MANAGEMENT ── -->
 				<div id="tab-leave" class="atm-tab-panel hidden">
 					<div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
 						<div class="mb-6">
@@ -339,7 +349,6 @@ class ATM_Employee {
 					</div>
 				</div>
 
-				<!-- ── TAB CONTENT PAGE #3: DETAILED ATTENDANCE HISTORY LIST ── -->
 				<div id="tab-history" class="atm-tab-panel hidden">
 					<div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
 						<div class="mb-6">
@@ -355,7 +364,7 @@ class ATM_Employee {
 									<thead>
 										<tr class="bg-slate-50 border-b border-slate-200 font-bold text-slate-700 uppercase tracking-wider text-[10px]">
 											<th class="px-4 py-3"><?php esc_html_e( 'Date', 'attendance-manager' ); ?></th>
-											<th class="px-4 py-3"><?php esc_html_e( 'Status', 'attendance-manager' ); ?></th>
+											<th class="px-4 py-3"><?php esc_html_e( 'Shift', 'attendance-manager' ); ?></th>
 											<th class="px-4 py-3"><?php esc_html_e( 'Punch In', 'attendance-manager' ); ?></th>
 											<th class="px-4 py-3"><?php esc_html_e( 'Punch Out', 'attendance-manager' ); ?></th>
 											<th class="px-4 py-3"><?php esc_html_e( 'Total Hours', 'attendance-manager' ); ?></th>
@@ -366,38 +375,36 @@ class ATM_Employee {
 									<?php foreach ( $personal_logs as $log ) : ?>
 										<tr class="hover:bg-slate-50/70 transition-colors">
 											<td class="px-4 py-3.5 font-bold text-slate-800 whitespace-nowrap"><?php echo esc_html( date_i18n( get_option( 'date_format' ), strtotime( $log->log_date ) ) ); ?></td>
-											<td class="px-4 py-3.5 whitespace-nowrap">
-												<?php if ( $log->check_in_time ) : ?>
-													<span class="inline-flex items-center px-2 py-0.5 text-[10px] font-extrabold uppercase rounded-md bg-green-50 text-[#a2d149] border border-green-100/50"><?php esc_html_e( 'Present', 'attendance-manager' ); ?></span>
-												<?php else : ?>
-													<span class="inline-flex items-center px-2 py-0.5 text-[10px] font-extrabold uppercase rounded-md bg-red-50 text-[#d7361b] border border-red-100/50"><?php esc_html_e( 'Absent', 'attendance-manager' ); ?></span>
-												<?php endif; ?>
+											<td class="px-4 py-3.5 whitespace-nowrap font-semibold text-slate-600">#<?php echo esc_html( $log->shift_number ); ?></td>
+											<td class="px-4 py-3.5 whitespace-nowrap font-mono text-slate-600">
+												<?php echo ! empty( $log->check_in_time ) ? esc_html( $log->check_in_time ) : '<span class="text-slate-300">—</span>'; ?>
 											</td>
-											<td class="px-4 py-3.5 whitespace-nowrap font-mono text-slate-600"><?php echo $log->check_in_time ? esc_html( $log->check_in_time ) : '<span class="text-slate-300">—</span>'; ?></td>
-											<td class="px-4 py-3.5 whitespace-nowrap font-mono text-slate-600"><?php echo $log->check_out_time ? esc_html( $log->check_out_time ) : '<span class="text-slate-300">—</span>'; ?></td>
+											<td class="px-4 py-3.5 whitespace-nowrap font-mono text-slate-600">
+												<?php echo ! empty( $log->check_out_time ) ? esc_html( $log->check_out_time ) : '<span class="text-slate-300">—</span>'; ?>
+											</td>
 											<td class="px-4 py-3.5 whitespace-nowrap font-semibold text-slate-700">
-												<?php echo null !== $log->working_hours
+												<?php echo null !== $log->working_hours && $log->working_hours > 0
 													? esc_html( number_format( (float) $log->working_hours, 2 ) ) . ' hrs'
 													: '<span class="text-slate-300">—</span>'; ?>
 											</td>
 											<td class="px-4 py-3.5 whitespace-nowrap">
 												<div class="flex items-center justify-center gap-1.5">
-													<?php if ( $log->punch_in_selfie ) : ?>
+													<?php if ( ! empty( $log->punch_in_selfie ) ) : ?>
 														<a href="<?php echo esc_url( ATM_DB::get_selfie_url( $log->punch_in_selfie ) ); ?>" target="_blank" rel="noopener" class="w-7 h-7 rounded-md overflow-hidden border border-slate-200 block shrink-0 hover:scale-105 transition-transform" title="<?php esc_attr_e( 'Punch In Photo', 'attendance-manager' ); ?>">
 															<img src="<?php echo esc_url( ATM_DB::get_selfie_url( $log->punch_in_selfie ) ); ?>" class="w-full h-full object-cover" alt="IN">
 														</a>
 													<?php endif; ?>
-													<?php if ( $log->punch_out_selfie ) : ?>
+													<?php if ( ! empty( $log->punch_out_selfie ) ) : ?>
 														<a href="<?php echo esc_url( ATM_DB::get_selfie_url( $log->punch_out_selfie ) ); ?>" target="_blank" rel="noopener" class="w-7 h-7 rounded-md overflow-hidden border border-slate-200 block shrink-0 hover:scale-105 transition-transform" title="<?php esc_attr_e( 'Punch Out Photo', 'attendance-manager' ); ?>">
 															<img src="<?php echo esc_url( ATM_DB::get_selfie_url( $log->punch_out_selfie ) ); ?>" class="w-full h-full object-cover" alt="OUT">
 														</a>
 													<?php endif; ?>
-													<?php if ( ! $log->punch_in_selfie && ! $log->punch_out_selfie ) : ?>
+													<?php if ( empty( $log->punch_in_selfie ) && empty( $log->punch_out_selfie ) ) : ?>
 														<span class="text-slate-300 font-mono">—</span>
 													<?php endif; ?>
 												</div>
 											</td>
-										</table>
+										</tr>
 									<?php endforeach; ?>
 									</tbody>
 								</table>
@@ -406,7 +413,6 @@ class ATM_Employee {
 					</div>
 				</div>
 
-				<!-- ── TAB CONTENT PAGE #4: HISTORICAL LEAVE DATA INDEX ── -->
 				<div id="tab-leave-status" class="atm-tab-panel hidden">
 					<div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
 						<div class="mb-6">
@@ -426,7 +432,7 @@ class ATM_Employee {
 											<th class="px-4 py-3"><?php esc_html_e( 'Leave Type', 'attendance-manager' ); ?></th>
 											<th class="px-4 py-3"><?php esc_html_e( 'Reason', 'attendance-manager' ); ?></th>
 											<th class="px-4 py-3"><?php esc_html_e( 'Status', 'attendance-manager' ); ?></th>
-										</table>
+										</tr>
 									</thead>
 									<tbody class="divide-y divide-slate-100">
 									<?php foreach ( $leave_requests as $leave ) : ?>
@@ -439,16 +445,17 @@ class ATM_Employee {
 												?>
 											</td>
 											<td class="px-4 py-3.5 whitespace-nowrap font-semibold text-slate-600"><?php echo esc_html( 'full_day' === $leave->leave_type ? __( 'Full Day', 'attendance-manager' ) : __( 'Half Day', 'attendance-manager' ) ); ?></td>
-											<td class="px-4 py-3.5 max-w-[220px] truncate text-slate-500" title="<?php echo esc_attr($leave->reason); ?>"><?php echo esc_html( $leave->reason ); ?></td>
+											<td class="px-4 py-3.5 max-w-[220px] truncate text-slate-500" title="<?php echo esc_attr($leave->reason ?? ''); ?>"><?php echo esc_html( $leave->reason ?? '' ); ?></td>
 											<td class="px-4 py-3.5 whitespace-nowrap">
 												<?php 
-												$status = strtolower(trim((string)$leave->status));
+												$status = strtolower(trim((string)($leave->status ?? 'pending')));
 												$status_classes = 'bg-slate-100 text-slate-600 border-slate-200/60';
 												if ( $status === 'approved' ) { $status_classes = 'bg-green-50 text-[#a2d149] border-green-100'; }
-												if ( $status === 'pending' ) { $status_classes = 'bg-blue-50 text-[#d7361b] border-blue-100'; }
+												if ( $status === 'pending' ) { $status_classes = 'bg-yellow-50 text-yellow-600 border-yellow-100'; }
+												if ( $status === 'rejected' ) { $status_classes = 'bg-red-50 text-red-600 border-red-100'; }
 												?>
 												<span class="inline-flex items-center px-2 py-0.5 text-[10px] font-extrabold uppercase rounded-md border <?php echo $status_classes; ?>">
-													<?php echo esc_html( $leave->status ); ?>
+													<?php echo esc_html( ucfirst( $status ) ); ?>
 												</span>
 											</td>
 										</tr>
@@ -462,17 +469,13 @@ class ATM_Employee {
 
 			</main>
 
-			<!-- ── INDEPENDENT OVERLAY CAM CONTAINER MODAL SYSTEM ───── -->
 			<div id="atm-camera-modal" class="fixed inset-0 z-[99999] flex items-center justify-center p-4 overflow-y-auto hidden" role="dialog" aria-modal="true" aria-label="<?php esc_attr_e( 'Take Selfie', 'attendance-manager' ); ?>">
-				<!-- Backdrop Canvas mask -->
 				<div class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm transition-opacity"></div>
-				<!-- Container Framework Box -->
 				<div class="relative bg-white w-full max-w-md rounded-2xl border border-slate-200 shadow-xl overflow-hidden p-6 z-10 transform transition-all space-y-4">
 					<div class="border-b border-slate-100 pb-3">
 						<h3 id="atm-modal-title" class="text-base font-bold text-slate-800"><?php esc_html_e( 'Take Attendance Photo', 'attendance-manager' ); ?></h3>
 					</div>
 					
-					<!-- Live Optical Viewfinder Element Wrapper -->
 					<div class="relative aspect-video w-full rounded-xl overflow-hidden bg-slate-950 border border-slate-800">
 						<video id="atm-video" class="w-full h-full object-cover" autoplay playsinline muted></video>
 						<canvas id="atm-canvas" class="hidden w-full h-full object-cover"></canvas>
@@ -483,7 +486,6 @@ class ATM_Employee {
 						<?php esc_html_e( 'Position your face clearly in the frame. The timestamp will be added automatically.', 'attendance-manager' ); ?>
 					</p>
 
-					<!-- Action Controls -->
 					<div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
 						<button id="atm-capture-btn" class="px-4 py-2 text-xs font-bold text-white bg-[#a2d149] hover:bg-[#92be40] rounded-lg transition-colors"><?php esc_html_e( 'Take Photo', 'attendance-manager' ); ?></button>
 						<button id="atm-retake-btn" class="px-4 py-2 text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg hidden transition-colors"><?php esc_html_e( 'Retake', 'attendance-manager' ); ?></button>
@@ -495,7 +497,6 @@ class ATM_Employee {
 
 		</div>
 	</div>
-		<!-- Vanilla Interactivity Driver Framework Module Injection -->
 		<script>
 			document.addEventListener('DOMContentLoaded', function() {
 				const triggers = document.querySelectorAll('.atm-tab-trigger');
@@ -505,13 +506,11 @@ class ATM_Employee {
 					trigger.addEventListener('click', function() {
 						const target = this.getAttribute('data-target');
 
-						// Handle Sidebar Navigation States Configuration
 						triggers.forEach(t => {
 							t.classList.remove('active-tab');
 						});
 						this.classList.add('active-tab');
 
-						// Handle Target Visibility Frame Arrays Configuration Switch
 						panels.forEach(panel => {
 							if (panel.getAttribute('id') === target) {
 								panel.classList.remove('hidden');
@@ -634,7 +633,6 @@ class ATM_Employee {
     background-color: #c02f16;
 }
 
-/* Hide Entry Header Configurations Elements */
 .entry-header { 
     display: none !important; 
 }

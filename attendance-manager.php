@@ -3,7 +3,7 @@
  * Plugin Name:       Employee Manager
  * Plugin URI:        https://example.com/attendance-manager
  * Description:       A professional, production-ready plugin for managing employee attendance check-in/check-out with geolocation, leave applications, and admin reporting.
- * Version:           1.0.0
+ * Version:           1.10.0
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * Author:            Your Name
@@ -78,6 +78,9 @@ final class Attendance_Manager {
 		register_deactivation_hook( ATM_PLUGIN_FILE, array( 'ATM_DB', 'deactivate' ) );
 
 		add_action( 'plugins_loaded', array( $this, 'load_textdomain' ) );
+		add_action( 'plugins_loaded', array( $this, 'check_db_upgrade' ) );
+	//	add_action( 'admin_menu', array( $this, 'add_settings_menu' ) );
+		add_action( 'admin_init', array( $this, 'register_settings' ) );
 
 		// Initialise modules.
 		ATM_Admin::get_instance();
@@ -95,133 +98,187 @@ final class Attendance_Manager {
 			dirname( plugin_basename( ATM_PLUGIN_FILE ) ) . '/languages/'
 		);
 	}
+
+	/**
+	 * Check and run database upgrades if needed.
+	 */
+	public function check_db_upgrade(): void {
+		$current_version = get_option( 'atm_db_version', '1.0' );
+		if ( version_compare( $current_version, '1.1', '<' ) ) {
+			ATM_DB::install();
+		}
+	}
+
+	/**
+	 * Add settings menu.
+	 */
+	public function add_settings_menu(): void {
+		add_submenu_page(
+			'attendance-manager',
+			__( 'Attendance Settings', 'attendance-manager' ),
+			__( 'Settings', 'attendance-manager' ),
+			'manage_options',
+			'atm-settings',
+			array( $this, 'render_settings_page' )
+		);
+	}
+
+	/**
+	 * Register plugin settings.
+	 */
+	public function register_settings(): void {
+		register_setting( 'atm_settings_group', 'atm_daily_punch_limit', array(
+			'type'              => 'integer',
+			'default'           => 2,
+			'sanitize_callback' => 'absint',
+		) );
+	}
+
+	/**
+	 * Render settings page.
+	 */
+	public function render_settings_page(): void {
+		$punch_limit = get_option( 'atm_daily_punch_limit', 2 );
+		?>
+		<div class="wrap">
+			<h1><?php _e( 'Attendance Manager Settings', 'attendance-manager' ); ?></h1>
+			<form method="post" action="options.php">
+				<?php settings_fields( 'atm_settings_group' ); ?>
+				<table class="form-table">
+					<tr>
+						<th scope="row">
+							<label for="atm_daily_punch_limit">
+								<?php _e( 'Daily Punch Limit', 'attendance-manager' ); ?>
+							</label>
+						</th>
+						<td>
+							<input type="number" 
+								   id="atm_daily_punch_limit" 
+								   name="atm_daily_punch_limit" 
+								   value="<?php echo esc_attr( $punch_limit ); ?>" 
+								   min="1" 
+								   max="10" 
+								   step="1" 
+								   class="small-text" />
+							<p class="description">
+								<?php _e( 'Maximum number of punch-in/punch-out pairs allowed per day (1-10).', 'attendance-manager' ); ?>
+							</p>
+						</td>
+					</tr>
+				</table>
+				<?php submit_button(); ?>
+			</form>
+		</div>
+		<?php
+	}
 }
 
 // Boot the plugin.
 Attendance_Manager::get_instance();
 
+// Profile picture functionality
+function upp_enqueue_media_uploader( $hook_suffix ) {
+	if ( 'profile.php' !== $hook_suffix && 'user-edit.php' !== $hook_suffix && 'user-new.php' !== $hook_suffix ) {
+		return;
+	}
 
+	wp_enqueue_media();
+	wp_enqueue_script( 'jquery' );
 
-function upp_enqueue_media_uploader($hook_suffix) {
-    // Only load on user management screens
-    if ('profile.php' !== $hook_suffix && 'user-edit.php' !== $hook_suffix && 'user-new.php' !== $hook_suffix) {
-        return;
-    }
+	$custom_js = "
+		jQuery(document).ready(function($){
+			var image_frame;
 
-    // Enqueue core WordPress media features
-    wp_enqueue_media();
+			$(document).on('click', '#upload-profile-picture-button', function(e) {
+				e.preventDefault();
 
-    // 1. Tell WordPress to load its built-in jQuery
-    wp_enqueue_script('jquery');
+				if (image_frame) {
+					image_frame.open();
+					return;
+				}
 
-    // 2. Define your JavaScript logic as a string
-    $custom_js = "
-        jQuery(document).ready(function($){
-            var image_frame;
+				image_frame = wp.media({
+					title: 'Select Profile Picture',
+					multiple : false,
+					library : {
+						type : 'image',
+					}
+				});
 
-            $(document).on('click', '#upload-profile-picture-button', function(e) {
-                e.preventDefault();
+				image_frame.on('select', function() {
+					var attachment = image_frame.state().get('selection').first().toJSON();
+					$('#profile_picture').val(attachment.id);
+					$('#profile-picture-preview').attr('src', attachment.url).show();
+				});
 
-                if (image_frame) {
-                    image_frame.open();
-                    return;
-                }
+				image_frame.open();
+			});
+		});
+	";
 
-                image_frame = wp.media({
-                    title: 'Select Profile Picture',
-                    multiple : false,
-                    library : {
-                        type : 'image',
-                    }
-                });
-
-                image_frame.on('select', function() {
-                    var attachment = image_frame.state().get('selection').first().toJSON();
-                    $('#profile_picture').val(attachment.id);
-                    $('#profile-picture-preview').attr('src', attachment.url).show();
-                });
-
-                image_frame.open();
-            });
-        });
-    ";
-
-    // 3. Attach your script directly to jQuery so it waits its turn
-    wp_add_inline_script('jquery', $custom_js);
+	wp_add_inline_script( 'jquery', $custom_js );
 }
-// Load the media uploader script in the admin
-add_action('admin_enqueue_scripts', 'upp_enqueue_media_uploader');
+add_action( 'admin_enqueue_scripts', 'upp_enqueue_media_uploader' );
 
-// Add the media picker to the user profile page (Edit and Create)
-function upp_add_media_picker($user) {
-    // $user can be a string ('add-new-user') on the creation screen, check accordingly
-    $user_id = (is_object($user)) ? $user->ID : 0;
-    $pic_id  = $user_id ? get_user_meta($user_id, 'profile_picture', true) : '';
-    $pic_url = $user_id ? get_user_meta($user_id, 'profile_picture_url', true) : '';
-    
-    // Fallback/Placeholder if no image is set yet
-    $display_style = empty($pic_url) ? 'display:none;' : '';
-    ?>
-    <h3><?php _e('Profile Picture', 'user-profile-picture'); ?></h3>
-    <table class="form-table">
-        <tr>
-            <th><label for="profile_picture"><?php _e('Profile Picture', 'user-profile-picture'); ?></label></th>
-            <td class="custom-profile-pic">
-                <input type="hidden" name="profile_picture" id="profile_picture" value="<?php echo esc_attr($pic_id); ?>" />
-                <img id="profile-picture-preview" src="<?php echo esc_url($pic_url); ?>" style="max-width: 150px; <?php echo $display_style; ?>" />
-                <input type="button" id="upload-profile-picture-button" class="button" value="<?php _e('Upload Profile Picture', 'user-profile-picture'); ?>" />
-            </td>
-        </tr>
-    </table>
-    <style>
-        tr.user-profile-picture { display: none; }
-        td.custom-profile-pic { display: inline-grid; gap: 10px; }
-    </style>
-    <?php
+function upp_add_media_picker( $user ) {
+	$user_id = ( is_object( $user ) ) ? $user->ID : 0;
+	$pic_id  = $user_id ? get_user_meta( $user_id, 'profile_picture', true ) : '';
+	$pic_url = $user_id ? get_user_meta( $user_id, 'profile_picture_url', true ) : '';
+	
+	$display_style = empty( $pic_url ) ? 'display:none;' : '';
+	?>
+	<h3><?php _e( 'Profile Picture', 'user-profile-picture' ); ?></h3>
+	<table class="form-table">
+		<tr>
+			<th><label for="profile_picture"><?php _e( 'Profile Picture', 'user-profile-picture' ); ?></label></th>
+			<td class="custom-profile-pic">
+				<input type="hidden" name="profile_picture" id="profile_picture" value="<?php echo esc_attr( $pic_id ); ?>" />
+				<img id="profile-picture-preview" src="<?php echo esc_url( $pic_url ); ?>" style="max-width: 150px; <?php echo $display_style; ?>" />
+				<input type="button" id="upload-profile-picture-button" class="button" value="<?php _e( 'Upload Profile Picture', 'user-profile-picture' ); ?>" />
+			</td>
+		</tr>
+	</table>
+	<style>
+		tr.user-profile-picture { display: none; }
+		td.custom-profile-pic { display: inline-grid; gap: 10px; }
+	</style>
+	<?php
 }
-// Show the media picker on edit profile screens
-add_action('show_user_profile', 'upp_add_media_picker');
-add_action('edit_user_profile', 'upp_add_media_picker');
+add_action( 'show_user_profile', 'upp_add_media_picker' );
+add_action( 'edit_user_profile', 'upp_add_media_picker' );
+add_action( 'user_new_form', 'upp_add_media_picker' );
 
-// ALSO show the media picker on the "Add New User" screen
-add_action('user_new_form', 'upp_add_media_picker');
-
-// Save the profile picture
-function upp_save_profile_picture($user_id) {
-    if (isset($_POST['profile_picture']) && !empty($_POST['profile_picture'])) {
-        $attachment_id = absint($_POST['profile_picture']);
-        update_user_meta($user_id, 'profile_picture', $attachment_id);
-        update_user_meta($user_id, 'profile_picture_url', wp_get_attachment_url($attachment_id));
-    }
+function upp_save_profile_picture( $user_id ) {
+	if ( isset( $_POST['profile_picture'] ) && ! empty( $_POST['profile_picture'] ) ) {
+		$attachment_id = absint( $_POST['profile_picture'] );
+		update_user_meta( $user_id, 'profile_picture', $attachment_id );
+		update_user_meta( $user_id, 'profile_picture_url', wp_get_attachment_url( $attachment_id ) );
+	}
 }
-// Save profile picture on profile updates
-add_action('personal_options_update', 'upp_save_profile_picture');
-add_action('edit_user_profile_update', 'upp_save_profile_picture');
+add_action( 'personal_options_update', 'upp_save_profile_picture' );
+add_action( 'edit_user_profile_update', 'upp_save_profile_picture' );
+add_action( 'user_register', 'upp_save_profile_picture' );
 
-// ALSO save profile picture when a completely new user is created
-add_action('user_register', 'upp_save_profile_picture');
+function upp_custom_user_avatar( $avatar, $id_or_email, $size, $default, $alt ) {
+	$user = false;
 
-// Filter the default avatar
-function upp_custom_user_avatar($avatar, $id_or_email, $size, $default, $alt) {
-    $user = false;
+	if ( is_numeric( $id_or_email ) ) {
+		$user = get_user_by( 'id', $id_or_email );
+	} elseif ( is_string( $id_or_email ) ) {
+		$user = get_user_by( 'email', $id_or_email );
+	} elseif ( is_object( $id_or_email ) ) {
+		if ( ! empty( $id_or_email->user_id ) ) {
+			$user = get_user_by( 'id', $id_or_email->user_id );
+		}
+	}
 
-    if (is_numeric($id_or_email)) {
-        $user = get_user_by('id', $id_or_email);
-    } elseif (is_string($id_or_email)) {
-        $user = get_user_by('email', $id_or_email);
-    } elseif (is_object($id_or_email)) {
-        if (!empty($id_or_email->user_id)) {
-            $user = get_user_by('id', $id_or_email->user_id);
-        }
-    }
+	if ( $user && is_object( $user ) ) {
+		$profile_picture_url = get_user_meta( $user->ID, 'profile_picture_url', true );
+		if ( $profile_picture_url ) {
+			$avatar = '<img src="' . esc_url( $profile_picture_url ) . '" alt="' . esc_attr( $alt ) . '" class="avatar avatar-' . esc_attr( $size ) . ' photo" width="' . esc_attr( $size ) . '" height="' . esc_attr( $size ) . '" />';
+		}
+	}
 
-    if ($user && is_object($user)) {
-        $profile_picture_url = get_user_meta($user->ID, 'profile_picture_url', true);
-        if ($profile_picture_url) {
-            $avatar = '<img src="' . esc_url($profile_picture_url) . '" alt="' . esc_attr($alt) . '" class="avatar avatar-' . esc_attr($size) . ' photo" width="' . esc_attr($size) . '" height="' . esc_attr($size) . '" />';
-        }
-    }
-
-    return $avatar;
+	return $avatar;
 }
-add_filter('get_avatar', 'upp_custom_user_avatar', 10, 5);
+add_filter( 'get_avatar', 'upp_custom_user_avatar', 10, 5 );
